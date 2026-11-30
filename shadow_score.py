@@ -11,7 +11,7 @@ import os
 from datetime import datetime, timezone
 
 CAP = {"trend": 20, "liquidity": 20, "structure": 15, "zone": 15, "confirm": 15, "flow": 10, "session": 5}
-MIN_SCORE = 80
+MIN_SCORE = 85
 
 
 def log_file():
@@ -131,3 +131,58 @@ def summary(limit=2000):
     sh_yes = [r for r in scored if r["shadow_verdict"] == "PASS"]
     both = [r for r in live_yes if r["shadow_verdict"] == "PASS"]
     return {"rows": len(rows), "scored": len(scored), "live_confirmed": len(live_yes), "shadow_pass": len(sh_yes), "both": len(both)}
+
+
+# ---- one scoring function, several weight schemes (shadow only) -----------------------------------------------------------------------------
+# A scheme lists (part, [(fact, points)]). Facts are True / False / None; None = not available and is left OUT, never negative.
+SCHEMES = {
+    "directive": {"trend": [("htf_h4", 10), ("htf_h1", 10)], "liquidity": [("sweep", 14), ("displacement", 6)], "structure": [("bos", 15)],
+                  "zone": [("zone", 10), ("retest", 5)], "confirm": [("confirm", 9), ("m15_trend", 6)], "flow": [("flow", 5)],
+                  "session": [("session", 3), ("cost", 2)]},
+    "design": {"htf": [("htf_h1", 25)], "sweep": [("sweep", 20)], "structure": [("displacement", 8), ("bos", 12)],
+               "zone": [("zone", 8), ("retest", 6), ("confirm", 6)], "fib": [("fib", 10), ("room", 5)]},
+}
+
+
+def build_evaluation(main, votes, session_ok=None):
+    """The ONE set of facts both models feed (SMC Prime chain and IFVG/Scalper votes). None when the fact is unknown."""
+    if not main:
+        return None
+    side = "buy" if main["side"] in ("buy", "long") else "sell"
+    want = "up" if side == "buy" else "down"
+    c, p, tr = main.get("checks") or {}, main.get("parts") or {}, main.get("trends") or {}
+
+    def trend(tf):
+        t = tr.get(tf)
+        return None if t not in ("up", "down", "range") else t == want
+
+    def known(k):
+        return c[k] if k in c else None
+
+    fibs = [v.get("fib_ok") for v in (votes or {}).values() if v.get("fib_ok") is not None]
+    pulse = (votes or {}).get("pulse")
+    return {"htf_h4": trend("h4"), "htf_h1": trend("h1"), "m15_trend": trend("m15"), "sweep": known("liquidity"),
+            "displacement": ((p.get("displacement") or 0) > 0) if "displacement" in p else None, "bos": known("bos_mss"),
+            "zone": known("fvg_ob"), "retest": known("retest"), "confirm": known("confirm"), "cost": known("cost"),
+            "fib": (all(fibs) if fibs else None), "room": None,                       # liquidity room: no data source yet, left out
+            "flow": (pulse["side"] == side) if pulse and pulse.get("side") else None, "session": session_ok}
+
+
+def calculate_trade_score(evaluation, scheme="design"):
+    """Score 0-100 of `evaluation` under a weight scheme; unavailable facts are left out of the denominator. Returns {computed, score, parts}."""
+    if not evaluation:
+        return {"computed": False, "score": None, "parts": {}}
+    got = top = 0.0
+    parts = {}
+    for part, facts in SCHEMES[scheme].items():
+        g = a = 0.0
+        for fact, pts in facts:
+            v = evaluation.get(fact)
+            if v is None:
+                continue
+            a += pts
+            g += pts if v else 0
+        if a:
+            parts[part] = (g, a)
+            got, top = got + g, top + a
+    return {"computed": top > 0, "score": round(100.0 * got / top, 1) if top else None, "parts": parts}

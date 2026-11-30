@@ -1,0 +1,89 @@
+import shadow_score as ss
+import selective as sel
+import lifecycle as lc
+import unified_engine as ue
+from test_unified_engine import NOW, vote_all, main
+from test_shadow_score import MAIN, PULSE
+
+
+def test_threshold_is_85_and_can_be_overridden(monkeypatch):
+    assert ue.min_score() == 85
+    monkeypatch.setenv("UNIFIED_MIN", "80")
+    assert ue.min_score() == 80
+
+
+def test_score_between_70_and_threshold_is_setup_and_sends_nothing(monkeypatch):
+    vote_all(); main()
+    monkeypatch.setattr(ue, "WEIGHTS", {"smc": 35, "scalper": 35, "pulse": 15})        # max 85 -> use a 80 score via UNIFIED_MIN
+    monkeypatch.setenv("UNIFIED_MIN", "95")
+    r = ue.decide("XAUUSD", NOW)
+    assert r["decision"] == "WAIT" and r["setup"] is True and "SETUP" in r["reasons"][-1]
+    assert ue.run_market("XAUUSD", NOW) is None
+    assert "State: SETUP" in ue.board(NOW)
+
+
+def test_lifecycle_has_setup_and_break_even():
+    life = {}
+    assert lc.move(life, "a", "SETUP", NOW) and lc.move(life, "a", "CONFIRMED", NOW + 1)
+    assert lc.move(life, "a", "ACTIVE_BE", NOW + 2) and not lc.move(life, "a", "ACTIVE_BE", NOW + 3)
+    assert lc.move(life, "a", "TP_HIT", NOW + 4) and not lc.move(life, "a", "LOSS", NOW + 5)
+
+
+def test_break_even_marker_once():
+    vote_all(); main()
+    a = ue.run_market("XAUUSD", NOW)
+    assert ue.mark_break_even(a["main_id"], NOW + 30) is True
+    assert ue.mark_break_even(a["main_id"], NOW + 40) is False
+    assert lc.state(ue._load()["life"], a["id"]) == "ACTIVE_BE"
+
+
+def test_cooldown_after_loss_then_free():
+    vote_all(); main()
+    a = ue.run_market("XAUUSD", NOW)
+    assert ue.record_result(a["main_id"], "loss", NOW + 60) == "LOSS"
+    d = ue._load()
+    assert "cooldown" in ue.in_cooldown(d, "XAUUSD", NOW + 120)
+    assert ue.in_cooldown(d, "XAUUSD", NOW + 60 + 3600) == ""
+
+
+def test_cooldown_after_invalidation():
+    vote_all(); main()
+    ue.run_market("XAUUSD", NOW)
+    ue.check_active("XAUUSD", {"close": 1000.0}, NOW + 60)
+    assert ue.in_cooldown(ue._load(), "XAUUSD", NOW + 90)
+
+
+def test_one_scoring_function_matches_the_directive_compute():
+    ev = ss.build_evaluation(MAIN, {"pulse": PULSE}, True)
+    a = ss.calculate_trade_score(ev, "directive")
+    b = ss.compute(MAIN, {"pulse": PULSE}, NOW, True)
+    assert a["score"] == b["score"] == 100
+
+
+def test_design_scheme_leaves_out_unknown_and_penalises_missing():
+    ev = ss.build_evaluation(dict(MAIN, trends={"h4": "up", "h1": "down", "m15": "up"}), {}, True)
+    r = ss.calculate_trade_score(ev, "design")
+    assert r["computed"] and r["score"] < 100 and "fib" not in r["parts"]      # no fib data: left out, not zero
+    assert ss.calculate_trade_score(None)["computed"] is False
+
+
+def test_ifvg_fib_is_flexible_and_smc_prime_stays_strict():
+    from test_fib_gate import bars
+    up = bars(True)
+    pd = sel.st.premium_discount(up, 3)
+    rng = pd["high"] - pd["low"]
+    e = pd["high"] - 0.4 * rng                                          # 40% retracement
+    zone = (e - 0.5, e + 0.5)
+    assert sel.evaluate_fibonacci("IFVG", up, "buy", e, zone=zone)[0] is True          # flexible band 30-90%
+    assert sel.evaluate_fibonacci("SMC_PRIME", up, "buy", e)[0] is False                # strict golden zone 50-79%
+    assert sel.evaluate_fibonacci("IFVG", up, "buy", pd["high"] - 0.95 * rng, zone=(pd["low"], pd["high"]))[0] is False
+
+
+def test_ifvg_entry_outside_its_gap_fails():
+    ok, text = sel.evaluate_fibonacci("IFVG", [], "buy", 100.0, zone=(101.0, 102.0))
+    assert ok is False and "outside the inverted gap" in text
+
+
+def test_ifvg_without_zone_or_leg_is_unknown_not_failure():
+    assert sel.evaluate_fibonacci("IFVG", [], "buy", 100.0)[0] is None
+    assert sel.evaluate_fibonacci("IFVG", [], "buy", 100.0, zone=(99.0, 101.0))[0] is None

@@ -27,7 +27,23 @@ MAIN_TTL = 6 * 3600
 VALID_MIN_DEFAULT = 90                                            # minutes a confirmed signal stays valid for NEW entries
 TF_SEC = {"smc": 900, "scalper": 300, "pulse": 300, "main": 900}   # candle length behind each vote (all must be CLOSED)
 PULSE_FRESH = 1800                                               # a Pulse older than 30 min earns no 'fresh' check
-MIN_SCORE = 80
+MIN_SCORE = 85                                                     # SIGNAL threshold (was 80, raised on the user's decision); UNIFIED_MIN overrides
+SETUP_MIN = 70                                                     # 70 .. below the threshold = SETUP: watch only, nothing is sent
+COOLDOWN_MIN = 60                                                  # minutes a market rests after INVALIDATED / LOSS / TP_HIT
+
+
+def min_score():
+    try:
+        return float(os.environ.get("UNIFIED_MIN") or MIN_SCORE)
+    except ValueError:
+        return float(MIN_SCORE)
+
+
+def cooldown_sec():
+    try:
+        return int(float(os.environ.get("UNIFIED_COOLDOWN_MIN") or COOLDOWN_MIN) * 60)
+    except ValueError:
+        return COOLDOWN_MIN * 60
 SIDE = {"long": "buy", "short": "sell", "buy": "buy", "sell": "sell"}
 
 
@@ -85,6 +101,7 @@ def _load():
     d.setdefault("sent", {})
     d.setdefault("active", {})
     d.setdefault("life", {})
+    d.setdefault("cooldown", {})
     return d
 
 
@@ -260,8 +277,10 @@ def decide(market, now_ts=None, d=None):
                                       "and there is no strong-confirmation waiver")
                 return out
             out["fib"] = "WAIVED: " + why + f"; not inside the zone: {', '.join(bad)}"
-    if score < MIN_SCORE:
-        out["reasons"].append(f"score {score:.0f}/100 is below the minimum {MIN_SCORE}")
+    if score < min_score():
+        out["reasons"].append(f"score {score:.0f}/100 is below the minimum {min_score():.0f}"
+                              + (" (SETUP: watch only, no entry signal)" if score >= SETUP_MIN else ""))
+        out["setup"] = score >= SETUP_MIN
         return out
     out["decision"] = "CONFIRMED " + side.upper()
     out["id"] = f"{market}-UNI-{side}-{main['id']}"
@@ -339,6 +358,9 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
             if not fresh:
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = ["the data feed is not fresh: no confirmation on old candles"]
+            elif in_cooldown(d, market, now_ts):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [in_cooldown(d, market, now_ts)]
             elif _corr_block(d, market, res["side"], now_ts):
                 why = _corr_block(d, market, res["side"], now_ts)
                 d["decision"][market]["decision"] = "WAIT"
@@ -360,6 +382,14 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         return alert
     except Exception:                                              # noqa: BLE001  (never stops the bot)
         return None
+
+
+def in_cooldown(d, market, now_ts):
+    """Text while the market rests after an invalidated / lost / finished signal, else ''. The new setup must come AFTER the rest ends."""
+    t = d.get("cooldown", {}).get(market)
+    if t is None or now_ts - t >= cooldown_sec():
+        return ""
+    return f"cooldown after the last signal ended: {int((cooldown_sec() - (now_ts - t)) // 60) + 1} min left"
 
 
 def _corr_block(d, market, side, now_ts):
@@ -406,6 +436,7 @@ def check_active(market, last_m15, now_ts):
             if why:
                 a["status"] = "CANCELLED"
                 lifecycle.move(d["life"], sid, "INVALIDATED", now_ts, why)
+                d["cooldown"][market] = int(now_ts)
                 out.append(("CANCELLED", f"KENAN TRADER AI - SIGNAL CANCELLED\n{market} {a['side'].upper()}: {why}.\n"
                                          "If you entered, manage or close it yourself. Signal only."))
             elif now_ts >= a["expires"]:
@@ -424,6 +455,20 @@ def check_active(market, last_m15, now_ts):
     return out
 
 
+def mark_break_even(ref, now_ts=None):
+    """TP1 was reached and the stop was moved to break-even (by the user): CONFIRMED / WARNING -> ACTIVE_BE. Once; returns True when applied."""
+    try:
+        now_ts = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
+        d = _load()
+        for sid, a in d["active"].items():
+            if a.get("main_id") == ref and lifecycle.move(d["life"], sid, "ACTIVE_BE", now_ts):
+                _save(d)
+                return True
+    except Exception:                                              # noqa: BLE001
+        pass
+    return False
+
+
 def record_result(ref, outcome, now_ts=None):
     """A tracked trade finished (outcome win / loss / expired...). ref = the main signal id. Returns the final state ONCE (e.g. 'TP_HIT',
     'LOSS'), or None when it is unknown or was already finished: the caller must then stay silent (no duplicate result, no second loss)."""
@@ -435,6 +480,8 @@ def record_result(ref, outcome, now_ts=None):
             if a.get("main_id") == ref and new:
                 if lifecycle.move(d["life"], sid, new, now_ts):
                     a["status"] = new
+                    if new in ("LOSS", "TP_HIT"):
+                        d["cooldown"][a["market"]] = now_ts
                     _save(d)
                     return new
                 return None
@@ -486,6 +533,18 @@ def board(now_ts=None, markets_all=None):
                          + (f"{sh['score']:.0f}/100 [{shadow_score.verdict(sh)}], order flow {sh['flow']}" if sh["computed"] else "not computed"))
         except Exception:                                              # noqa: BLE001
             pass
+        try:
+            import shadow_score
+            ev_ = shadow_score.build_evaluation(r["main"], votes)
+            ds = shadow_score.calculate_trade_score(ev_, "design")
+            lines.append("  Design-weights score (25/20/20/20/15, information only): " + (f"{ds['score']:.0f}/100" if ds["computed"] else "not computed"))
+        except Exception:                                              # noqa: BLE001
+            pass
+        if r.get("setup"):
+            lines.append("  State: SETUP (score 70 to below the threshold: watch only, no entry signal)")
+        cd = in_cooldown(d, m, now_ts)
+        if cd:
+            lines.append("  State: " + cd)
         ages = [v["ts"] for v in votes.values()] + ([r["main"]["ts"]] if r["main"] else [])
         lines.append("  Data: " + ("last signal " + _age(max(ages), now_ts) if ages else "no live signal (votes expire after 1-6 h)"))
         for why in r["reasons"][1:]:

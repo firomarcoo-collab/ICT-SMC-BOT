@@ -14,6 +14,7 @@ analysis, so a candle that is still forming can never create a signal.
 Nothing here claims a win rate. Whether the rules are profitable is a question for
 backtest.py, out-of-sample tests and forward paper trading.
 """
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -442,6 +443,34 @@ def fib_check(m15, side, entry, lo=None, hi=None):
     inside = lo - 0.02 <= ret <= hi + 0.02
     return inside, (f"Fib: entry at {ret * 100:.0f}% of the M15 leg {pd['low']:.5g}-{pd['high']:.5g}, "
                     f"{'INSIDE' if inside else 'outside'} the {int(lo * 100)}-{int(hi * 100)}% golden zone")
+
+
+def evaluate_fibonacci(model, m15, side, entry, zone=None, lo=None, hi=None):
+    """(ok, text) per model, so one model's rule never punishes the other.
+    SMC_PRIME: the entry must sit in the golden zone (50-79%) of the latest M15 leg (fib_check, unchanged).
+    IFVG: the entry must sit INSIDE the inverted gap [zone_low, zone_high], and the retracement of the latest M15 leg may be anywhere in a
+    flexible 30-90% band (an assumption of this project, set with IFVG_FIB_LO / IFVG_FIB_HI), not the rigid golden zone.
+    ok is None when there is no clear leg or no zone (unknown is never counted as a failure)."""
+    if str(model).upper() != "IFVG":
+        return fib_check(m15, side, entry, lo, hi)
+    if not zone:
+        return None, "Fib (IFVG): no gap zone given"
+    zlo, zhi = min(zone), max(zone)
+    if not zlo <= entry <= zhi:
+        return False, f"Fib (IFVG): entry {entry:.5g} is outside the inverted gap {zlo:.5g}-{zhi:.5g}"
+    pd = st.premium_discount(m15, 3)
+    want = "up" if side == "buy" else "down"
+    if not pd or pd["direction"] != want:
+        return None, "Fib (IFVG): no clear M15 leg in the trade direction, the gap itself is respected"
+    try:
+        flo, fhi = float(os.environ.get("IFVG_FIB_LO") or 0.30), float(os.environ.get("IFVG_FIB_HI") or 0.90)
+    except ValueError:
+        flo, fhi = 0.30, 0.90
+    rng = pd["high"] - pd["low"]
+    ret = (pd["high"] - entry) / rng if want == "up" else (entry - pd["low"]) / rng
+    inside = flo <= ret <= fhi
+    return inside, (f"Fib (IFVG): entry in the gap at {ret * 100:.0f}% of the M15 leg, "
+                    f"{'INSIDE' if inside else 'outside'} the flexible {int(flo * 100)}-{int(fhi * 100)}% band")
 
 
 def tf_agreement(side, m1, m5, m15, h1, h4, cfg):

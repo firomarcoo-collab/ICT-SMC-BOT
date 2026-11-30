@@ -369,7 +369,7 @@ def fib_gate(ev, m15):
         lo, hi = 0.50, 0.79
     side = "buy" if ev["direction"] == "long" else "sell"
     try:
-        inside, text = selective.fib_check(m15 or [], side, ev["entry"], lo, hi)
+        inside, text = selective.evaluate_fibonacci(ev.get("model", "SMC_PRIME"), m15 or [], side, ev["entry"], ev.get("zone"), lo, hi)
     except Exception:                                                              # noqa: BLE001
         inside, text = None, "Fib: could not be computed"
     return dict(ev, fib_ok=inside, fib=text)

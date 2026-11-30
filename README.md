@@ -620,3 +620,15 @@ the existing CONFLICT warning. An unknown H1 trend is not a conflict. This only 
 - **Board**: recent results and performance from the journal.
 - **Backtest** (`backtest_tools.py`): `SPREAD=0.3 COMMISSION=0 SLIPPAGE=0.1 python backtest.py XAUUSD 30` prints before / after costs, in-sample vs
   out-of-sample and walk-forward windows. Costs are in price units. Few trades = "too few to judge". No result predicts the future.
+
+## Merged design (no duplicate files): SETUP, ACTIVE_BE, cooldown, threshold 85, per-model Fibonacci
+- **Threshold**: a unified SIGNAL needs a score of at least **85** (was 80; `UNIFIED_MIN=80` goes back). A score of 70 to below the threshold is **SETUP**: shown in
+  `python unified_board.py` only, nothing is sent, no tone.
+- **Lifecycle** (`lifecycle.py`): WAIT, SETUP, CONFIRMED, WARNING, ACTIVE_BE (TP1 reached, stop moved to break-even by you; `unified_engine.mark_break_even`), then
+  INVALIDATED / EXPIRED / LOSS / TP_HIT (final). Nothing moves the stop automatically.
+- **Cooldown**: after INVALIDATED, LOSS or TP_HIT a market rests 60 min (`UNIFIED_COOLDOWN_MIN`); the board shows the minutes left.
+- **One scoring function** (`shadow_score.calculate_trade_score`) with facts from `build_evaluation`, run in the shadow with a third weight scheme (H1 25, sweep 20,
+  displacement + BOS 20, zone + retest + confirmation 20, Fib 10 + liquidity room 5). Unknown facts (e.g. liquidity room has no data source yet) are left out, never negative.
+  The board prints it as information only.
+- **Fibonacci per model** (`selective.evaluate_fibonacci`): SMC_PRIME keeps the golden zone 50-79%; IFVG needs the entry inside the inverted gap and a flexible 30-90%
+  retracement (`IFVG_FIB_LO/HI`, an assumption). It is used for events tagged `model="IFVG"`; the Scalper stays on the SMC rule until you approve a change.
