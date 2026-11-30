@@ -12,13 +12,14 @@ def test_threshold_is_85_and_can_be_overridden(monkeypatch):
     assert ue.min_score() == 80
 
 
-def test_score_between_70_and_threshold_is_setup_and_sends_nothing(monkeypatch):
+def test_score_between_70_and_threshold_is_setup_and_never_confirmed(monkeypatch):
     vote_all(); main()
     monkeypatch.setattr(ue, "WEIGHTS", {"smc": 35, "scalper": 35, "pulse": 15})        # max 85 -> use a 80 score via UNIFIED_MIN
     monkeypatch.setenv("UNIFIED_MIN", "95")
     r = ue.decide("XAUUSD", NOW)
     assert r["decision"] == "WAIT" and r["setup"] is True and "SETUP" in r["reasons"][-1]
-    assert ue.run_market("XAUUSD", NOW) is None
+    a = ue.run_market("XAUUSD", NOW)
+    assert a["kind"] == "SETUP" and "CONFIRMED" not in a["text"].split("\n")[0]       # a watch alert, never a confirmation
     assert "State: SETUP" in ue.board(NOW)
 
 
@@ -119,3 +120,29 @@ def test_module_vote_as_us100_meets_main_chain_as_nas100():
     assert "smc" in ue._load()["votes"]["NAS100"]
     assert ue.decide("US100", NOW)["modules"]["smc"].startswith("BUY") or ue.decide("NAS100", NOW)["modules"]["smc"].startswith("BUY")
     assert ue.decide("US100", NOW)["market"] == ue.decide("NAS100", NOW)["market"] == "NAS100"
+
+
+def test_setup_alert_is_sent_once_and_is_not_an_entry(monkeypatch):
+    vote_all(); main()
+    monkeypatch.setattr(ue, "WEIGHTS", {"smc": 35, "scalper": 35, "pulse": 15})
+    monkeypatch.setenv("UNIFIED_MIN", "95")
+    a = ue.run_market("XAUUSD", NOW)
+    assert a and a["kind"] == "SETUP" and "NOT an entry" in a["text"] and "Do not place any order" in a["text"]
+    assert ue.run_market("XAUUSD", NOW + 60) is None                   # once per main signal
+    assert lc.state(ue._load()["life"], a["id"]) == "SETUP"
+
+
+def test_setup_is_not_sent_on_a_stale_feed(monkeypatch):
+    vote_all(); main()
+    monkeypatch.setattr(ue, "WEIGHTS", {"smc": 35, "scalper": 35, "pulse": 15})
+    monkeypatch.setenv("UNIFIED_MIN", "95")
+    assert ue.run_market("XAUUSD", NOW, fresh=False) is None
+
+
+def test_module_alert_is_analysis_not_an_entry_instruction():
+    import session_alerts as sa
+    ev = {"name": "SMC Prime", "event": "SIGNAL", "symbol": "XAUUSD", "direction": "long", "reason": "r", "entry": 2000.0, "sl": 1990.0,
+          "tp1": 2010.0, "tp2": 2020.0, "rr": 1.0}
+    txt = sa.render(ev)
+    assert "not a pending order and not an entry instruction" in txt and "Reference level: 2000.00" in txt
+    assert "- Entry:" not in txt and "Trade plan" not in txt

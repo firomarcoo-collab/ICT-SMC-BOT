@@ -632,3 +632,9 @@ the existing CONFLICT warning. An unknown H1 trend is not a conflict. This only 
   The board prints it as information only.
 - **Fibonacci per model** (`selective.evaluate_fibonacci`): SMC_PRIME keeps the golden zone 50-79%; IFVG needs the entry inside the inverted gap and a flexible 30-90%
   retracement (`IFVG_FIB_LO/HI`, an assumption). It is used for events tagged `model="IFVG"`; the Scalper stays on the SMC rule until you approve a change.
+
+## One trade, analysis alerts, SETUP kept
+- Only the unified **CONFIRMED BUY/SELL** is an entry signal. The individual alerts (SMC Prime, ICT Session Scalper, Order Flow Pulse) keep their tones and
+  notifications but are worded as **ANALYSIS** ("Reference level", "not a pending order and not an entry instruction").
+- **SETUP** (score 70 to below 85, main-chain signal present) is kept: one watch alert per main signal, with a notification and tone, listing what is missing
+  and ending "Do not place any order from this message". It is not tracked as a trade and not counted as a signal.

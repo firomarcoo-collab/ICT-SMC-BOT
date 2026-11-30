@@ -179,3 +179,5 @@ Suite 411 passed. Not measured on live results; expect fewer signals. Verify wit
 - Merged design (tests 607 passed): threshold 85 live, SETUP band (watch only), ACTIVE_BE state, 60-min cooldown, single scoring function + third (design) weight set in the shadow, IFVG Fibonacci evaluation. Not done: automatic break-even detection from TP1 (manual marker only), liquidity-room scoring data, live measurement, switching live scoring to the shadow weights.
 
 - Fix (tests 611 passed): US100 / NAS100 were two keys in the unified state (main chain NAS100, modules US100), so the index could never be confirmed; every unified function now maps names to one canonical market, old state files are merged on load, the correlation engine treats NAS100 as US100. Found from the phone board output; not yet re-measured live.
+
+- One-trade merge (tests pass): module alerts reworded as analysis (tones kept), SETUP alert kept (once per main signal, no entry, no tracking). Not live-measured.

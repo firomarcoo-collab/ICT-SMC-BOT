@@ -1550,7 +1550,10 @@ def run():
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,
                                                         gate=analysis_gate(name, now_ts, offsets) if trade_analysis.enabled() else None)
-                        if uni:                                      # ONE unified confirmation per main signal (tone, notification, Telegram)
+                        if uni and uni.get("kind") == "SETUP":       # watch alert: tone and notification, but no entry, no tracking, no signal count
+                            print(f"[{stamp} unified] {mkt}: SETUP (watch only)", flush=True)
+                            notify(uni["text"], alert=True, side=uni["side"])
+                        elif uni:                                    # ONE unified confirmation per main signal (tone, notification, Telegram)
                             hour_signals += 1
                             print(f"[{stamp} unified] {mkt}: {uni['text'].splitlines()[0]}", flush=True)
                             notify(uni["text"], entry=True, side=uni["side"], decision_id=uni.get("decision_id"), tg_text=uni["text"])

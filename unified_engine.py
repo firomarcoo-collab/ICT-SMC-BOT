@@ -334,6 +334,17 @@ def pulse_note(votes):
             else "CONFIRMED (momentum from candle volume/range data, not real order flow)")
 
 
+def format_setup(res, digits=2):
+    """SETUP alert: the idea is close but not complete. Analysis only: no entry order, no pending order."""
+    m = res["main"]
+    side = (res["side"] or m["side"]).upper()
+    missing = "; ".join(res["reasons"][:3]) or "waiting for the last conditions"
+    return (f"KENAN TRADER AI - SETUP (watch only, NOT an entry)\n{res['market']} | {side} idea | Confluence Score {res['score']:.0f}/100 "
+            f"(needs {min_score():.0f})\nWhat is missing: {missing}\n"
+            f"Reference levels: main-chain zone {_n(m.get('entry'), digits)}, invalidation {_n(m.get('sl'), digits)}.\n"
+            "Do not place any order from this message. Wait for CONFIRMED BUY/SELL. Signal only, no result is guaranteed.")
+
+
 def format_alert(res, digits=2, now_ts=None):
     m, votes = res["main"], res["votes"]
     zs = [m["entry"]] + [v["entry"] for v in votes.values()]
@@ -409,6 +420,14 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"]}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else ""), "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
+        if alert is None and res.get("setup") and res["main"] and res["decision"] == "WAIT" and fresh:
+            sid = res["main"]["id"]                                  # SETUP: a watch alert, once per main signal; never an entry instruction
+            if sid not in d.setdefault("setup_sent", {}) and not in_cooldown(d, market, now_ts):
+                d["setup_sent"][sid] = int(now_ts)
+                lifecycle.move(d["life"], sid, "SETUP", now_ts)
+                alert = {"kind": "SETUP", "text": format_setup(res, digits), "side": res["side"] or res["main"]["side"], "id": sid,
+                         "market": market, "setup": None, "bar_time": res["main"].get("bar_time"), "main_id": sid, "decision_id": None}
+        d["setup_sent"] = {k: t for k, t in d.get("setup_sent", {}).items() if now_ts - t < 3 * 86400}
         d["sent"] = {k: t for k, t in d["sent"].items() if now_ts - t < 3 * 86400}
         d["active"] = {k: a for k, a in d["active"].items() if now_ts - a["ts"] < 3 * 86400}
         _save(d)
