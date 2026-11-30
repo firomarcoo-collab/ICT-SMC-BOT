@@ -638,3 +638,11 @@ the existing CONFLICT warning. An unknown H1 trend is not a conflict. This only 
   notifications but are worded as **ANALYSIS** ("Reference level", "not a pending order and not an entry instruction").
 - **SETUP** (score 70 to below 85, main-chain signal present) is kept: one watch alert per main signal, with a notification and tone, listing what is missing
   and ending "Do not place any order from this message". It is not tracked as a trade and not counted as a signal.
+
+## Late scans no longer kill a valid setup ("confirmation candle is too old")
+The confirmation candle had to be closed less than `max_signal_age` seconds ago (180 s, 420 s for forex/swing): a phone that scanned 4 minutes late lost the trade.
+Now a candle up to `CONFIRM_MAX_AGE_BARS` bars old (default 1 entry-timeframe bar, because a newer candle closes every bar) is accepted when ALL of these hold on the
+last closed M5 price: the stop / invalidation is not broken, the price is not more than half a risk away from the entry on the wrong side, and it has not run more than
+30% of the way to TP1 (no chasing). Otherwise the reason is printed ("the confirmation candle closed N min ago and ..."). `CONFIRM_MAX_AGE_BARS=0` restores the old strict rule.
+The setup carries `late_confirmation_s`. Technical stage lines (`STAGE ...`, SELECTIVE WAIT reasons) are also written to `bot_debug.log` (rotating, `BOT_DEBUG_LOG`); Telegram
+only gets clean signals. A window of 2 bars was asked for, but a 2-bar-old latest candle would mean the feed is missing candles, so the default is 1 (raise with the variable).

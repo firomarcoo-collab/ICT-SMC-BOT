@@ -562,6 +562,29 @@ def m1_m3_agree(m1, side):
     return False, f"M1/M3 do not confirm yet (M1 {'ok' if ok1 else 'against'}, M3 {'ok' if ok3 else 'against'})"
 
 
+def confirm_max_age_bars():
+    """How many entry-timeframe bars old the confirmation candle may be when the scan was late. Default 1: a newer candle closes every bar, so
+    anything older would mean the feed is missing candles. 0 = the strict old rule (max_signal_age seconds)."""
+    try:
+        return max(0, int(float(os.environ.get("CONFIRM_MAX_AGE_BARS") or 1)))
+    except ValueError:
+        return 1
+
+
+def late_confirmation_problem(side, price, entry, sl, tp1, risk):
+    """'' when a late confirmation may still be used, else the reason. The price (last closed M5) must be: above the stop (buy) / below it (sell),
+    not more than half a risk away from the entry on the better side, and not more than 30% of the way to TP1 (no chasing)."""
+    if (side == "buy" and price <= sl) or (side == "sell" and price >= sl):
+        return "price already broke the invalidation level"
+    sgn = 1 if side == "buy" else -1
+    if sgn * (entry - price) > 0.5 * risk:
+        return "price moved far away from the entry zone"
+    run = sgn * (price - entry)
+    if tp1 != entry and run > 0.3 * abs(tp1 - entry):
+        return f"price already ran {run / abs(tp1 - entry):.0%} of the way to TP1 (no chasing)"
+    return ""
+
+
 def late_entry(bars_after, side, entry, tp1, frac):
     """True when, after the zone formed, price already travelled more than `frac` of the way from the entry
     to TP1 and came back: the move is spent and the signal is cancelled."""
@@ -741,9 +764,15 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     m15_conf = cfg.forex or cfg.m15_only or cfg.confirm_tf == "m15"  # the trigger candle is a closed M15 (forex, swing, v2)
     primary = c15[-1] if m15_conf else last          # the candle that must have just closed
     close_time = int(primary["time"].timestamp()) + TF_SECONDS["m15" if m15_conf else "m5"]
+    late_age = 0
     if now_ts - close_time > cfg.max_signal_age:
-        res["reasons"].append(f"the confirmation candle is too old" + (" (M15)" if m15_entry else ""))
-        return res
+        # A late scan (sleeping phone, slow feed) no longer kills a valid setup: the candle may be up to CONFIRM_MAX_AGE_BARS bars old, and the
+        # price checks below (still in the entry zone, not run toward TP1, stop not broken) decide. CONFIRM_MAX_AGE_BARS=0 restores the old rule.
+        tf_s = TF_SECONDS["m15" if m15_conf else "m5"]
+        if now_ts - close_time > confirm_max_age_bars() * tf_s:
+            res["reasons"].append(f"the confirmation candle is too old" + (" (M15)" if m15_entry else ""))
+            return res
+        late_age = int(now_ts - close_time)
     if cfg.forex:
         quiet = low_liquidity(now_ts) or abnormal_volatility(m15)
         if quiet:
@@ -956,6 +985,11 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
         return res
     tp = entry + cfg.rr * risk if side == "buy" else entry - cfg.rr * risk
     tp1 = entry + 0.5 * cfg.rr * risk if side == "buy" else entry - 0.5 * cfg.rr * risk
+    if late_age:
+        bad = late_confirmation_problem(side, float(last["close"]), entry, sl, tp1, risk)
+        if bad:
+            res["reasons"].append(f"the confirmation candle closed {late_age // 60} min ago and {bad}")
+            return res
     zi = primary.get("idx")
     if cfg.late_entry_frac and zi is not None and 0 <= zi < len(m15):
         t0 = int(m15[zi]["time"].timestamp()) + 3 * TF_SECONDS[cfg.struct_tf]
@@ -1085,7 +1119,7 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
                     "bar_time": int(last["time"].timestamp()), "cost": cost,
                     "cost_note": note, "strong_confirmation": strong, "uses": uses,
                     "zones": [z["name"] for z in tested], "htf": rep["htf"],
-                    "invalidation": invalidation, "profile": cfg.profile,
+                    "invalidation": invalidation, "profile": cfg.profile, "late_confirmation_s": late_age,
                     "early_exit": primary["low" if side == "buy" else "high"],
                     "risk_scale": stop_engine.risk_multiplier(bool(checks.get("liquidity")), ok_h),
                     "counter_trend": mode == "reversal" and not ok_h, "fib": fib_text,

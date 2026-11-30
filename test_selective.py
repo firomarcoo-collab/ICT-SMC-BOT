@@ -555,3 +555,36 @@ if __name__ == "__main__":
                 failed += 1
                 print("FAIL", name, type(e).__name__, e)
     raise SystemExit(1 if failed else 0)
+
+
+# ---- Phase: a late scan no longer kills a valid setup -------------------------------------------------------------------------------------
+def test_late_scan_still_signals_when_price_is_in_the_zone():
+    res = sl.evaluate("X", scenario(), NOW + 200, CFG, spread=.2)          # candle closed 220 s ago, limit 180 s
+    assert res["action"] == "BUY" and res["setup"]["late_confirmation_s"] == 220
+
+
+def test_fresh_scan_has_no_late_marker():
+    assert sl.evaluate("X", scenario(), NOW, CFG, spread=.2)["setup"]["late_confirmation_s"] == 0
+
+
+def test_the_old_strict_rule_comes_back_with_zero(monkeypatch):
+    monkeypatch.setenv("CONFIRM_MAX_AGE_BARS", "0")
+    res = sl.evaluate("X", scenario(), NOW + 200, CFG, spread=.2)
+    assert res["action"] == "WAIT" and any("too old" in r for r in res["reasons"])
+
+
+def test_a_candle_older_than_the_window_is_still_refused():
+    res = sl.evaluate("X", scenario(), NOW + 600, CFG, spread=.2)
+    assert res["action"] == "WAIT" and any("too old" in r for r in res["reasons"])
+
+
+def test_late_confirmation_price_checks():
+    f = sl.late_confirmation_problem
+    assert f("buy", 100.0, 100.0, 98.0, 101.0, 2.0) == ""                     # in the zone
+    assert f("buy", 99.5, 100.0, 98.0, 101.0, 2.0) == ""                      # a better price is fine
+    assert "invalidation" in f("buy", 97.9, 100.0, 98.0, 101.0, 2.0)
+    assert "far away" in f("buy", 98.9, 100.0, 98.0, 101.0, 2.0)
+    assert "no chasing" in f("buy", 100.5, 100.0, 98.0, 101.0, 2.0)           # 50% of the way to TP1 > 30%
+    assert f("buy", 100.2, 100.0, 98.0, 101.0, 2.0) == ""                     # 20%: still allowed
+    assert "invalidation" in f("sell", 102.1, 100.0, 102.0, 99.0, 2.0)
+    assert "no chasing" in f("sell", 99.5, 100.0, 102.0, 99.0, 2.0)

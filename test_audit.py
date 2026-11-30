@@ -803,7 +803,7 @@ def test_forex_m15_is_primary_and_m5_cannot_trigger_alone():
     assert abs((s["tp"] - s["entry"]) / (s["entry"] - s["sl"]) - 3.0) < 1e-9
     assert "TP1" in sl.format_signal("EURUSD", res, 5) and "pips" in sl.format_signal("EURUSD", res, 5)
     # a stale M15 candle (the M5 one is fresh) must not produce a signal: M5 never triggers by itself
-    late = sl.evaluate("EURUSD", t.scenario(), t.NOW + 600, cfg, spread=.2)
+    late = sl.evaluate("EURUSD", t.scenario(), t.NOW + 3000, cfg, spread=.2)   # beyond the allowed late-scan window: still refused
     assert late["action"] == "WAIT" and any("M15" in r for r in late["reasons"])
 
 

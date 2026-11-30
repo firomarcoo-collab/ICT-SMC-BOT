@@ -726,6 +726,7 @@ def wait_line(name, res):
     stage = res["report"].get("reversal", "")
     if stage.startswith("stage") and not stage.startswith(("stage 0", "stage 1")):
         line += f" [setup forming: reversal {stage.split(':')[0].split(' complete')[0]}]"
+    log.info("STAGE %s", line)                                      # technical trace: goes to bot_debug.log, never to Telegram
     return line
 
 
@@ -1625,4 +1626,11 @@ def supervise():
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
+    try:                                                              # technical stages and WAIT reasons are also kept in a rotating file
+        from logging.handlers import RotatingFileHandler
+        _fh = RotatingFileHandler(os.environ.get("BOT_DEBUG_LOG", "bot_debug.log"), maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+        _fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        logging.getLogger().addHandler(_fh)
+    except OSError:
+        pass
     supervise()
