@@ -22,6 +22,7 @@ def enabled():
 
 def sign(a, b):
     """+1 / -1 for a known pair, 0 when the two markets are treated as independent."""
+    a, b = ("US100" if x == "NAS100" else x for x in (a, b))          # NAS100 is US100
     if a == b:
         return 1
     return PAIRS.get((a, b)) or PAIRS.get((b, a)) or 0
@@ -34,7 +35,9 @@ def _dir(side):
 def overlaps(market, side, others):
     """others: iterable of (market, side) already active. Returns [{'market', 'side', 'kind': 'same risk' | 'opposite'}] for correlated ones."""
     out = []
+    market = "US100" if market == "NAS100" else market
     for m, s in others:
+        m = "US100" if m == "NAS100" else m
         if m == market:
             continue
         sg = sign(market, m)

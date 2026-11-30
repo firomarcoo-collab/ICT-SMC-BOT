@@ -87,3 +87,35 @@ def test_ifvg_entry_outside_its_gap_fails():
 def test_ifvg_without_zone_or_leg_is_unknown_not_failure():
     assert sel.evaluate_fibonacci("IFVG", [], "buy", 100.0)[0] is None
     assert sel.evaluate_fibonacci("IFVG", [], "buy", 100.0, zone=(99.0, 101.0))[0] is None
+
+
+def test_us100_and_nas100_are_one_market():
+    """The main chain recorded NAS100 while the modules voted as US100, so the two never met and the index could never be confirmed."""
+    import unified_engine as ue2
+    from test_unified_engine import vote_all, main
+    d = ue2._load()
+    d["votes"]["US100"] = {"smc": {"side": "buy", "ts": NOW, "h1": "up"}}
+    ue2._save(d)
+    d = ue2._load()
+    assert "US100" not in d["votes"] and "smc" in d["votes"]["NAS100"]
+    assert ue2._canon("USTEC") == ue2._canon("NDX") == ue2._canon("US100") == "NAS100"
+
+
+def test_board_lists_the_index_once():
+    txt = ue.board(NOW)
+    assert txt.count("NAS100 (US100):") == 1 and "\nUS100:" not in txt
+
+
+def test_correlation_knows_nas100_is_us100():
+    import correlation_engine as ce
+    assert ce.block_reason("US30", "buy", [("NAS100", "buy")]).startswith("correlated with an active US100")
+
+
+def test_module_vote_as_us100_meets_main_chain_as_nas100():
+    from test_unified_engine import SETUP
+    ev = {"name": "SMC Prime", "event": "SIGNAL", "direction": "long", "entry": 100.0, "sl": 99.0, "tp1": 101.0, "tp2": 102.0, "rr": 2.0,
+          "bar_time": NOW - 900 * 2, "zone": None}
+    ue.on_event("US100", ev, "up", NOW)
+    assert "smc" in ue._load()["votes"]["NAS100"]
+    assert ue.decide("US100", NOW)["modules"]["smc"].startswith("BUY") or ue.decide("NAS100", NOW)["modules"]["smc"].startswith("BUY")
+    assert ue.decide("US100", NOW)["market"] == ue.decide("NAS100", NOW)["market"] == "NAS100"

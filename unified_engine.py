@@ -102,7 +102,7 @@ def _load():
     d.setdefault("active", {})
     d.setdefault("life", {})
     d.setdefault("cooldown", {})
-    return d
+    return _merge_aliases(d)
 
 
 def _save(d):
@@ -130,9 +130,39 @@ def candle_closed(bar_time, tf_sec, now_ts):
     return t is not None and now_ts >= t + tf_sec
 
 
+def _canon(market):
+    """One key per market: US100 / NAS100 / USTEC / NDX are the same market. The main chain and the modules used different spellings, so their
+    votes never met; every public function now maps the name first."""
+    try:
+        import markets
+        return markets.canonical(str(market))
+    except Exception:                                              # noqa: BLE001
+        return str(market).strip().upper()
+
+
+def _merge_aliases(d):
+    """Old state files may hold the same market under two names: merge them under the canonical one."""
+    for sec in ("votes", "main", "decision", "cooldown"):
+        cur = d.get(sec)
+        if not isinstance(cur, dict):
+            continue
+        for k in list(cur):
+            c = _canon(k)
+            if c != k:
+                v = cur.pop(k)
+                if isinstance(v, dict) and isinstance(cur.get(c), dict) and sec == "votes":
+                    cur[c] = {**v, **cur[c]}
+                else:
+                    cur.setdefault(c, v)
+    for a in d.get("active", {}).values():
+        a["market"] = _canon(a.get("market", ""))
+    return d
+
+
 def on_event(market, ev, h1_trend, now_ts):
     """A module event from session_alerts. SIGNAL = a live vote; INVALIDATED / MISSED / REJECTED = the module answers WAIT.
     A vote built on a candle that is not closed yet is refused. Returns True when the event changed the state."""
+    market = _canon(market)
     key = KEY.get(ev.get("name"))
     if not key:
         return False
@@ -161,6 +191,7 @@ def on_event(market, ev, h1_trend, now_ts):
 def record_main(market, setup, report, now_ts, sid, checks=None, decision_id=None):
     """The main SELECTIVE chain produced a signal. Refused when its M15 candle is not closed. The mandatory conditions come from the
     chain's own checks and are re-verified in decide()."""
+    market = _canon(market)
     if not candle_closed(setup.get("bar_time"), TF_SEC["main"], now_ts):
         return False
     d = _load()
@@ -224,6 +255,7 @@ def h1_against(live, side):
 
 def decide(market, now_ts=None, d=None):
     """Pure decision from the stored state. Returns decision, score, modules, levels, reasons, main, id."""
+    market = _canon(market)
     now_ts = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
     d = d or _load()
     votes, main = _live(d, market, now_ts)
@@ -340,6 +372,7 @@ def format_alert(res, digits=2, now_ts=None):
 def run_market(market, now_ts, digits=2, fresh=True, gate=None):
     """Called after every scan of a market. Returns an alert dict ONCE per main signal when the decision is CONFIRMED, else None.
     fresh=False (the data feed is lagging) never confirms. The decision is stored for the board. Never raises."""
+    market = _canon(market)
     try:
         d = _load()
         res = decide(market, now_ts, d)
@@ -386,6 +419,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
 
 def in_cooldown(d, market, now_ts):
     """Text while the market rests after an invalidated / lost / finished signal, else ''. The new setup must come AFTER the rest ends."""
+    market = _canon(market)
     t = d.get("cooldown", {}).get(market)
     if t is None or now_ts - t >= cooldown_sec():
         return ""
@@ -394,6 +428,7 @@ def in_cooldown(d, market, now_ts):
 
 def _corr_block(d, market, side, now_ts):
     """Phase 3: a correlated market already holds an active confirmed signal with the same risk -> no second confirmation ('' = free)."""
+    market = _canon(market)
     try:
         import correlation_engine
         act = [(a["market"], a["side"]) for a in d["active"].values() if a["status"] == "ACTIVE" and now_ts < a["expires"]]
@@ -419,6 +454,7 @@ def _gate_ok(gate, res, d, market):
 def check_active(market, last_m15, now_ts):
     """Cancels / expires this market's confirmed signals. last_m15 = the last CLOSED M15 candle (dict with close) or None.
     Returns [(status, text)]: CANCELLED (invalidation closed against it, or a module turned against it) or EXPIRED (time is up)."""
+    market = _canon(market)
     out = []
     try:
         d = _load()
@@ -512,7 +548,7 @@ def board(now_ts=None, markets_all=None):
         base = set(session_engine.TABLE)
     except Exception:                                                  # noqa: BLE001
         base = set()
-    markets = sorted(set(d["votes"]) | set(d["main"]) | set(d.get("decision", {})) | set(markets_all or ()) | base)
+    markets = sorted({_canon(x) for x in set(d["votes"]) | set(d["main"]) | set(d.get("decision", {})) | set(markets_all or ()) | base})
     lines = ["UNIFIED BOARD (information only, signals only)"]
     last_scan = max([x.get("ts", 0) for x in d.get("decision", {}).values()] or [0])
     lines.append("Last scan: " + (_age(last_scan, now_ts) if last_scan else "none recorded yet (the bot has not scanned since the state was created)"))
@@ -520,7 +556,7 @@ def board(now_ts=None, markets_all=None):
         r = decide(m, now_ts, d)
         main = r["main"]["side"].upper() if r["main"] else "WAIT"
         votes, _ = _live(d, m, now_ts)
-        lines += [f"{m}:", f"  SMC Prime: {r['modules']['smc']}", f"  Order Flow Pulse: {r['modules']['pulse']} (candle-based estimate, not real order flow)",
+        lines += [f"{m}{' (US100)' if m == 'NAS100' else ''}:", f"  SMC Prime: {r['modules']['smc']}", f"  Order Flow Pulse: {r['modules']['pulse']} (candle-based estimate, not real order flow)",
                   f"  ICT Session Scalper: {r['modules']['scalper']}", f"  Main SELECTIVE chain: {main}"]
         computed = bool(r["main"]) and r["score"] > 0
         score = f"{r['score']:.0f}/100" if computed else "not computed (" + ("a gate before scoring failed" if r["main"] else "no main-chain signal") + ")"
