@@ -31,3 +31,4 @@ shadow_scores.jsonl
 bot_debug.log*
 strategy_shadow.jsonl
 concepts_shadow.jsonl
+strategy_outcomes.jsonl

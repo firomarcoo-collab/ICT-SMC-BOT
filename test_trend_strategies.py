@@ -132,3 +132,68 @@ def test_rel_volume_and_vwap_bands():
     assert ts.rel_volume(m) == 1.0
     assert ts.rel_volume(series([100] * 25, vol=0)) is None
     assert ts.vwap_bands(m[:5]) is None
+
+
+# ---- promotion: analysis alerts, outcome tracking, concept line ---------------------------------------------------------------------------
+def _ev(**kw):
+    e = {"market": "XAUUSD", "strategy": "SMART_TREND", "side": "buy", "entry": 100.0, "sl": 99.0, "tp1": 101.0, "tp2": 102.0, "rr": 2.0,
+         "reason": "why", "bar_time": T0 + dt.timedelta(minutes=15), "vetoes": []}
+    e.update(kw)
+    return e
+
+
+def test_analysis_text_is_not_an_entry_instruction():
+    t = ts.format_analysis(_ev())
+    assert "not an entry signal" in t and "Do not place an order" in t and "TP1" in t and "no measured results" in t
+    assert "SMART TREND CONTINUATION" in t
+
+
+def test_log_new_returns_only_new_events(tmp_path):
+    e = _ev()
+    assert ts.log_new([e]) == [e] and ts.log_new([e]) == []
+
+
+def _m5(start_min, rows):
+    return [{"time": T0 + dt.timedelta(minutes=start_min + 5 * i), "open": o, "high": h, "low": l, "close": c, "volume": 1}
+            for i, (o, h, l, c) in enumerate(rows)]
+
+
+def test_outcome_tracking_tp1_stop_same_candle_and_expiry():
+    ts.log_new([_ev()])                                              # signal candle 00:15, closes 00:30
+    # a candle BEFORE the signal candle closed (touching the stop) must be ignored, then TP1 is touched first
+    cs = _m5(15, [(100, 100.2, 98.0, 98.5)]) + _m5(30, [(100, 100.5, 99.8, 100.4), (100.4, 101.2, 100.3, 101.0)])
+    out = ts.track("XAUUSD", cs, int(T0.timestamp()) + 3600)
+    assert out and out[0]["result"] == "tp1" and out[0]["r"] == 1.0
+    assert ts.track("XAUUSD", cs, int(T0.timestamp()) + 3600) == []   # resolved once
+
+
+def test_stop_first_and_same_candle_counts_as_stop():
+    ts.log_new([_ev(bar_time=T0 + dt.timedelta(minutes=15))])
+    cs = _m5(30, [(100, 101.5, 98.5, 100.5)])                          # touches both TP1 and the stop in one candle
+    out = ts.track("XAUUSD", cs, int(T0.timestamp()) + 3600)
+    assert out[0]["result"] == "stop" and out[0]["r"] == -1.0
+
+
+def test_vetoed_setups_are_not_tracked_and_old_unresolved_expire():
+    ts.log_new([_ev(vetoes=["R:R"]), _ev(strategy="VWAP_REVERSION", bar_time=T0 + dt.timedelta(minutes=5))])
+    flat = _m5(10, [(100, 100.2, 99.8, 100.0)])
+    out = ts.track("XAUUSD", flat, int(T0.timestamp()) + 50 * 3600)
+    assert [o["strategy"] for o in out] == ["VWAP_REVERSION"] and out[0]["result"] == "expired" and out[0]["r"] == 0.0
+
+
+def test_summary_text_warns_about_small_samples():
+    ts.log_new([_ev()])
+    ts.track("XAUUSD", _m5(30, [(100, 101.5, 99.9, 101.0)]), int(T0.timestamp()) + 3600)
+    txt = ts.summary_text()
+    assert "SMART_TREND: 1 setups" in txt and "TP1 before stop 100% of 1 resolved" in txt and "too few to judge" in txt
+
+
+def test_concept_line_and_latest(tmp_path, monkeypatch):
+    import concept_features as cf
+    snap = {"market": "XAUUSD", "ts": 1000, "bar_time": "x", "daily_bias": {"bias": "bull", "reason": ""},
+            "zones": [{"kind": "FVG", "score": 80, "weak": False}, {"kind": "OB", "score": 40, "weak": True}], "sweeps": [{"score": 70}]}
+    assert "daily bias bull (agrees)" in cf.line(snap, "buy") and "AGAINST this trade" in cf.line(snap, "sell")
+    assert "FVG quality 80/100" in cf.line(snap) and "sweep quality 70/100" in cf.line(snap)
+    assert cf.line(None) == "Concepts: no fresh snapshot"
+    cf.log(dict(snap, bar_time="b1"))
+    assert cf.latest("XAUUSD", 1500)["bar_time"] == "b1" and cf.latest("XAUUSD", 9999) is None

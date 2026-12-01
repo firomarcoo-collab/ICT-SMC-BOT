@@ -243,9 +243,9 @@ def scan(market, data, now_ts, session_ok=None):
     return out
 
 
-def log(events):
-    """One line per (market, strategy, bar). Never raises. Returns how many lines were written."""
-    n = 0
+def log_new(events):
+    """Writes the events not logged before (one per market, strategy and bar) and returns THEM. Never raises."""
+    new = []
     try:
         seen = set()
         try:
@@ -262,29 +262,113 @@ def log(events):
                     continue
                 f.write(json.dumps(dict(e, bar_time=str(e["bar_time"]))) + "\n")
                 seen.add(key)
-                n += 1
+                new.append(e)
     except Exception:                                              # noqa: BLE001
         pass
-    return n
+    return new
 
 
-def summary(limit=5000):
-    """Counts per strategy from the shadow log: how many setups, how many vetoed. NOT a performance figure: outcomes are not tracked here."""
-    rows = []
+def log(events):
+    return len(log_new(events))
+
+
+NAMES = {"SMART_TREND": "SMART TREND CONTINUATION", "VOLUME_BREAKOUT": "VOLUME BREAKOUT", "VWAP_REVERSION": "VWAP MEAN REVERSION"}
+
+
+def alerts_on():
+    return os.environ.get("STRATEGY_ALERTS", "1") != "0"
+
+
+def format_analysis(ev, digits=2):
+    """Analysis alert for a setup that passed every veto. NOT an entry instruction: the entry signal is the unified CONFIRMED only."""
+    f = lambda v: f"{v:.{digits}f}"                                # noqa: E731
+    return (f"KENAN TRADER AI - STRATEGY ANALYSIS (not an entry signal)\n{ev['market']} | {NAMES.get(ev['strategy'], ev['strategy'])} | {ev['side'].upper()} idea\n"
+            f"Why: {ev['reason']}\nReference levels: price {f(ev['entry'])}, stop {f(ev['sl'])}, TP1 {f(ev['tp1'])} (then break-even), TP2 {f(ev['tp2'])}, R:R 1:{ev['rr']}\n"
+            "Analysis from one strategy that has no measured results yet. Do not place an order from this message; wait for the unified CONFIRMED BUY/SELL. Signal only.")
+
+
+# ---------------------------------------------------------------- outcome tracking (to MEASURE the shadow strategies) --------------------------------
+def outcomes_file():
+    return os.environ.get("STRATEGY_OUTCOMES_FILE", "strategy_outcomes.jsonl")
+
+
+TF_SEC = {"SMART_TREND": 900, "VOLUME_BREAKOUT": 900, "VWAP_REVERSION": 300}
+EXPIRE_SEC = 48 * 3600
+
+
+def _rows(path):
     try:
-        with open(log_file()) as f:
-            rows = [json.loads(x) for x in f.readlines()[-limit:]]
+        with open(path) as f:
+            return [json.loads(x) for x in f]
     except (OSError, ValueError):
-        pass
-    out = {}
-    for r in rows:
-        o = out.setdefault(r["strategy"], {"setups": 0, "vetoed": 0})
-        o["setups"] += 1
-        o["vetoed"] += 1 if r.get("vetoes") else 0
+        return []
+
+
+def track(market, m5_closed, now_ts):
+    """Resolves the logged, un-vetoed setups of this market with the CLOSED M5 candles after the signal candle closed: TP1 first = +1R, stop first = -1R, both inside
+    one candle = stop (conservative), nothing for 48 h = expired. Costs and the part of the position after TP1 are NOT modelled. Returns the new outcomes."""
+    from datetime import datetime
+    done = {(r["market"], r["strategy"], r["bar_time"]) for r in _rows(outcomes_file())}
+    out = []
+    for r in _rows(log_file()):
+        key = (r["market"], r["strategy"], r["bar_time"])
+        if r["market"] != market or r.get("vetoes") or key in done:
+            continue
+        try:
+            t0 = datetime.fromisoformat(r["bar_time"]).timestamp() + TF_SEC.get(r["strategy"], 900)       # the signal candle is closed from here on
+        except ValueError:
+            continue
+        res = None
+        for c in m5_closed:
+            if c["time"].timestamp() < t0:
+                continue
+            hit_sl = c["low"] <= r["sl"] if r["side"] == "buy" else c["high"] >= r["sl"]
+            hit_tp = c["high"] >= r["tp1"] if r["side"] == "buy" else c["low"] <= r["tp1"]
+            if hit_sl:
+                res = "stop"
+            elif hit_tp:
+                res = "tp1"
+            if res:
+                break
+        if not res and now_ts - t0 > EXPIRE_SEC:
+            res = "expired"
+        if res:
+            row = {"market": market, "strategy": r["strategy"], "bar_time": r["bar_time"], "result": res, "r": {"tp1": 1.0, "stop": -1.0}.get(res, 0.0)}
+            out.append(row)
+    if out:
+        try:
+            with open(outcomes_file(), "a") as f:
+                for o in out:
+                    f.write(json.dumps(o) + "\n")
+        except OSError:
+            pass
     return out
 
 
-if __name__ == "__main__":
+def summary(limit=5000):
+    """Per strategy: shadow setups, vetoed, and the RESOLVED outcomes (tp1 / stop / expired) of the un-vetoed ones. Hit rate only with the sample size next to it."""
+    rows = _rows(log_file())[-limit:]
+    out = {}
+    for r in rows:
+        o = out.setdefault(r["strategy"], {"setups": 0, "vetoed": 0, "tp1": 0, "stop": 0, "expired": 0})
+        o["setups"] += 1
+        o["vetoed"] += 1 if r.get("vetoes") else 0
+    for r in _rows(outcomes_file()):
+        o = out.setdefault(r["strategy"], {"setups": 0, "vetoed": 0, "tp1": 0, "stop": 0, "expired": 0})
+        o[r["result"]] = o.get(r["result"], 0) + 1
+    return out
+
+
+def summary_text():
     s = summary()
-    print("\n".join(f"{k}: {v['setups']} shadow setups, {v['vetoed']} vetoed, {v['setups'] - v['vetoed']} would have passed (outcomes not tracked)"
-                    for k, v in s.items()) or "No shadow setups logged yet.")
+    lines = []
+    for k, v in s.items():
+        n = v["tp1"] + v["stop"]
+        rate = f"TP1 before stop {100 * v['tp1'] / n:.0f}% of {n} resolved" if n else "no resolved outcome yet"
+        lines.append(f"{k}: {v['setups']} setups, {v['vetoed']} vetoed, {v['setups'] - v['vetoed']} passed | {rate}, {v['expired']} expired"
+                     + (" | too few to judge (need 30+)" if n < 30 else ""))
+    return "\n".join(lines) or "No shadow setups logged yet."
+
+
+if __name__ == "__main__":
+    print(summary_text())

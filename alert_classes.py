@@ -50,6 +50,7 @@ EXTRA_CLASSES = {      # IFVG / state-flip alerts (flip_ifvg.py): analysis only,
     "SCALP_INVALIDATED": {"emoji": "🔴", "title": "SCALPER INVALIDATED", "vibrate": "300,100,300", "voice": "Scalper setup invalidated"},
     "SMC_SIGNAL": {"emoji": "🧠", "title": "SMC PRIME", "vibrate": "600,120,600", "voice": "S M C prime signal"},
     "PULSE_SIGNAL": {"emoji": "⚡", "title": "ORDER FLOW PULSE (ESTIMATE)", "vibrate": "400,100,400", "voice": "Order flow pulse, estimate"},
+    "TREND_ANALYSIS": {"emoji": "📈", "title": "STRATEGY ANALYSIS", "vibrate": "300,100,300", "voice": "Strategy analysis"},
     "PULSE_INVALIDATED": {"emoji": "🔴", "title": "PULSE INVALIDATED", "vibrate": "300,100,300", "voice": "Pulse invalidated"},
 }
 
@@ -74,6 +75,7 @@ AR = {   # class -> (Arabic title, spoken label, what it means and what to do)
     "SCALP_INVALIDATED": ("إلغاء سكالبر الجلسة", "إلغاء السكالبر", "أُغلقت الفجوة بالكامل أو انتهت النافذة دون لمس. لا تدخل."),
     "SMC_SIGNAL": ("إشارة SMC Prime", "إس إم سي برايم", "تلاقي عاملين على الأقل مع اتجاه H1. الدخول من بداية منطقة OB. أنت تنفّذ بنفسك. لا ضمان للنجاح."),
     "PULSE_SIGNAL": ("نبضة حجم (تقديرية)", "نبضة حجم تقديرية", "نبضة حجم مع جسم قوي. هذا تقدير من حجم الشموع وليس تدفق أوامر حقيقياً. سكالبينج سريع."),
+    "TREND_ANALYSIS": ("تحليل استراتيجية", "تحليل استراتيجية", "تحليل من استراتيجية واحدة لم تُقَس نتائجها بعد. ليس إشارة دخول ولا أمراً معلقاً. لا تدخل قبل التأكيد الموحد BUY أو SELL."),
     "PULSE_INVALIDATED": ("إلغاء نبضة الحجم", "إلغاء النبضة", "ابتلعت الشمعة التالية النبضة أو عادت داخل النطاق السابق. الاندفاع انتهى."),
     "DISP_SETUP": ("إعداد اندفاع بعد سحب سيولة", "إعداد اندفاع", "حدث اندفاع قوي مع سحب سيولة أو اختراق. ننتظر عودة السعر لاختبار المنطقة ثم شمعة تأكيد. لا تلاحق السعر."),
     "DISP_RETEST": ("إعادة اختبار الاندفاع", "إعادة اختبار", "عاد السعر إلى المنطقة. ننتظر شمعة M15 مغلقة بالاتجاه. لا دخول الآن."),

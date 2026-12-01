@@ -834,7 +834,14 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
         if trend_strategies.enabled():
             _cd = {"m5": selective.closed_only(data["m5"], 300, now_ts), "m15": selective.closed_only(data["m15"], 900, now_ts),
                    "h4": selective.closed_only(data["h4"], 14400, now_ts)}
-            trend_strategies.log(trend_strategies.scan(market, _cd, now_ts, session_engine.status(market, now_ts).get("allowed")))
+            _new = trend_strategies.log_new(trend_strategies.scan(market, _cd, now_ts, session_engine.status(market, now_ts).get("allowed")))
+            trend_strategies.track(market, _cd["m5"], now_ts)          # measures every un-vetoed shadow setup (TP1 first or stop first)
+            if trend_strategies.alerts_on() and not unified_engine._guard(unified_engine._load(), market, now_ts):
+                for _ev in _new:
+                    if not _ev["vetoes"] and (now_ts - int(_ev["bar_time"].timestamp()) < 1800):      # passed every veto and is still fresh
+                        _txt = trend_strategies.format_analysis(_ev, inst.get("digits", 2))
+                        print(f"[strategy analysis] {name} {_ev['strategy']} {_ev['side']}", flush=True)
+                        alert_classes.deliver("TREND_ANALYSIS", _txt, f"{name}-{_ev['strategy']}-{_ev['bar_time']}")
     except Exception as _e:                                           # noqa: BLE001
         log.info("trend_strategies shadow skipped for %s: %s", name, _e)
     try:                                                              # ICT concept features (daily bias, FVG/OB/breaker quality, sweep quality): SHADOW only

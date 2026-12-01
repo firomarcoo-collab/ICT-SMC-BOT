@@ -345,6 +345,14 @@ def format_setup(res, digits=2):
             "Do not place any order from this message. Wait for CONFIRMED BUY/SELL. Signal only, no result is guaranteed.")
 
 
+def _concept_line(market, side, now_ts):
+    try:
+        import concept_features
+        return concept_features.line(concept_features.latest(market, now_ts), side)
+    except Exception:                                              # noqa: BLE001
+        return "Concepts: unavailable"
+
+
 def format_alert(res, digits=2, now_ts=None):
     m, votes = res["main"], res["votes"]
     zs = [m["entry"]] + [v["entry"] for v in votes.values()]
@@ -374,6 +382,7 @@ def format_alert(res, digits=2, now_ts=None):
         f"Displacement: {rep.get('reversal') or '-'}", f"FVG/OB Retest: {rep.get('retest') or '-'}",
         f"Confirmation: {rep.get('confirm') or '-'}", "",
         f"Fibonacci: {res.get('fib', '-')}",
+        _concept_line(res["market"], side, now_ts),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
         f"Cancelled if: a full M15 candle closes beyond {_n(ee, digits)}, or a module turns against it.",
@@ -627,6 +636,7 @@ def board(now_ts=None, markets_all=None):
             lines.append("  Design-weights score (25/20/20/20/15, information only): " + (f"{ds['score']:.0f}/100" if ds["computed"] else "not computed"))
         except Exception:                                              # noqa: BLE001
             pass
+        lines.append("  " + _concept_line(m, r["side"], now_ts))
         if r.get("setup"):
             lines.append("  State: SETUP (score 70 to below the threshold: watch only, no entry signal)")
         cd = in_cooldown(d, m, now_ts)

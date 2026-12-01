@@ -168,3 +168,34 @@ def log(snap):
         return True
     except Exception:                                              # noqa: BLE001
         return False
+
+
+def latest(market, now_ts, max_age=1800):
+    """The newest logged snapshot of this market that is not older than max_age seconds, else None."""
+    best = None
+    try:
+        with open(log_file()) as f:
+            for line in f:
+                r = json.loads(line)
+                if r["market"] == market and now_ts - r["ts"] <= max_age:
+                    best = r
+    except (OSError, ValueError):
+        pass
+    return best
+
+
+def line(snap, side=None):
+    """One information line: daily bias (and whether it agrees with `side`) + the best zone / sweep score. Information only, it never blocks anything."""
+    if not snap:
+        return "Concepts: no fresh snapshot"
+    parts = []
+    db = snap.get("daily_bias")
+    if db:
+        agree = "" if not side or db["bias"] == "neutral" else (" (agrees)" if (db["bias"] == "bull") == (side == "buy") else " (AGAINST this trade)")
+        parts.append(f"daily bias {db['bias']}{agree}")
+    if snap.get("zones"):
+        z = max(snap["zones"], key=lambda x: x["score"])
+        parts.append(f"best zone {z['kind']} quality {z['score']}/100" + (" (weak)" if z["weak"] else ""))
+    if snap.get("sweeps"):
+        parts.append(f"sweep quality {max(s['score'] for s in snap['sweeps'])}/100")
+    return "Concepts (information only): " + ("; ".join(parts) or "nothing notable")

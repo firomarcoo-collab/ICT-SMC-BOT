@@ -674,3 +674,13 @@ Measured on top of `structure.py` (no new signal, no alert, no change to a confi
 All thresholds are assumptions of this project, not measured edges. The 8 candlestick patterns and the "3 FVG types" of the TikTok account are NOT implemented: that content could not be
 read and nothing was invented. Next step before any of this may count: compare the logged features with real outcomes (before / after) and decide.
 Off: `CONCEPT_FEATURES=0`.
+
+## Promotion of the shadow strategies and concepts (step 1: analysis alerts + display + measurement; confirmation rules unchanged)
+- The three extra strategies now send a **STRATEGY ANALYSIS** alert (class `TREND_ANALYSIS`, notification + vibration, not an entry signal, no spoken voice, Telegram labelled "NOT an entry signal")
+  when a setup passes every veto (R:R >= 2, liquid session, volume) and is fresh (< 30 min). Silent while the daily loss limit is reached. Off: `STRATEGY_ALERTS=0`.
+- Every un-vetoed shadow setup is **measured**: closed M5 candles after the signal candle decide TP1 first (+1R) or stop first (-1R); both in one candle counts as the stop; 48 h
+  without either = expired. Costs and the part after TP1 are not modelled. `python trend_strategies.py` prints setups, vetoed, passed, TP1-before-stop rate with the sample size, and
+  warns below 30 resolved. Files: `strategy_shadow.jsonl`, `strategy_outcomes.jsonl`.
+- The unified CONFIRMED alert and `python unified_board.py` show a **Concepts** line (daily bias and whether it agrees with the trade, best zone quality, sweep quality) from the last 30 min
+  of snapshots. Information only: it blocks nothing.
+- NOT promoted into the confirmation conditions or the score: that needs the measured outcomes above first.

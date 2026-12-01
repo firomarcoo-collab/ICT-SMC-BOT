@@ -13,6 +13,7 @@ def isolated_defaults(monkeypatch, tmp_path):
     monkeypatch.setenv("UNIFIED_FILE", str(tmp_path / "unified_state.json"))
     monkeypatch.setenv("STRATEGY_SHADOW_FILE", str(tmp_path / "strategy_shadow.jsonl"))
     monkeypatch.setenv("CONCEPTS_SHADOW_FILE", str(tmp_path / "concepts_shadow.jsonl"))
+    monkeypatch.setenv("STRATEGY_OUTCOMES_FILE", str(tmp_path / "strategy_outcomes.jsonl"))
     monkeypatch.setenv("JOURNAL_FILE", str(tmp_path / "journal.csv"))
     monkeypatch.setenv("SHADOW_FILE", str(tmp_path / "shadow_scores.jsonl"))
     monkeypatch.setenv("KENAN_V2", "0")             # the older tests pin the pre-v2 defaults; the v2 tests set KENAN_V2=1 themselves
