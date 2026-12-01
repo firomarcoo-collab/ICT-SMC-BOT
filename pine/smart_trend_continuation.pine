@@ -1,0 +1,114 @@
+//@version=5
+// =====================================================================================================================
+// Smart Trend Continuation - VISUAL BACKTEST ONLY (TradingView). It places no real orders and promises no result.
+// Idea: trade WITH the 4H trend only when a 15m pullback is exhausted and volume confirms.
+//   1) 4H SuperTrend gives the direction, price must also be on the right side of the 4H EMA200  -> never fight the big trend.
+//   2) 15m Stochastic RSI leaves the oversold (long) / overbought (short) zone with a K/D cross    -> the pullback is ending.
+//   3) Volume above its 20-bar average                                                           -> real participation, fewer fake moves.
+//   4) Session + weekend filter                                                                    -> trade liquid hours only.
+//   5) ATR stop, TP1 = 1R (then break-even), TP2 = RR x R with RR >= 2                            -> volatility-aware, minimum 1:2.
+//   6) Daily drawdown breaker: no new entries for the rest of the day once equity is down 3%.
+// Not tested on TradingView by the author of this file: paste it, fix any compile message it shows, then judge it on MANY trades.
+// =====================================================================================================================
+strategy("Smart Trend Continuation (visual backtest)", overlay=true, initial_capital=10000,
+         default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.percent, commission_value=0.04,
+         slippage=2, pyramiding=0, calc_on_every_tick=false, process_orders_on_close=false)
+
+// ---------- Inputs ---------------------------------------------------------------------------------------------------
+htf        = input.timeframe("240", "Trend timeframe (4H)", group="Trend")
+stLen      = input.int(10, "SuperTrend ATR length", minval=1, group="Trend")
+stMult     = input.float(3.0, "SuperTrend factor", step=0.1, group="Trend")
+emaLen     = input.int(200, "EMA length (on the trend timeframe)", minval=2, group="Trend")
+
+rsiLen     = input.int(14, "RSI length", group="Stoch RSI (entry timeframe)")
+stochLen   = input.int(14, "Stochastic length", group="Stoch RSI (entry timeframe)")
+kSmooth    = input.int(3, "K smoothing", group="Stoch RSI (entry timeframe)")
+dSmooth    = input.int(3, "D smoothing", group="Stoch RSI (entry timeframe)")
+osLevel    = input.float(20.0, "Oversold", group="Stoch RSI (entry timeframe)")
+obLevel    = input.float(80.0, "Overbought", group="Stoch RSI (entry timeframe)")
+
+volLen     = input.int(20, "Volume average length", group="Volume")
+volMult    = input.float(1.0, "Volume must be above average x", step=0.1, group="Volume")
+
+useSession = input.bool(true, "Trade only in the liquid session (UTC)", group="Filters")
+sessionStr = input.session("1200-1700", "Session (London/NY overlap, UTC)", group="Filters")
+skipWeekend= input.bool(true, "Skip Friday evening / weekend", group="Filters")
+
+atrLen     = input.int(14, "ATR length", group="Risk")
+atrMult    = input.float(1.5, "Stop = ATR x", step=0.1, group="Risk")
+rrTarget   = input.float(2.0, "Final target in R (minimum 2)", minval=2.0, step=0.1, group="Risk")
+riskPct    = input.float(1.0, "Risk per trade % of equity (max 1)", minval=0.1, maxval=1.0, step=0.1, group="Risk")
+ddLimit    = input.float(3.0, "Daily drawdown breaker %", minval=0.5, step=0.5, group="Risk")
+
+// ---------- Higher-timeframe values WITHOUT repainting ---------------------------------------------------------------
+// [1] + lookahead_on = the last CLOSED 4H bar only, so the backtest never "sees" a 4H candle that is still forming.
+f_trend() =>
+    [stLine, stDir] = ta.supertrend(stMult, stLen)
+    [stDir[1], ta.ema(close, emaLen)[1], close[1]]
+[dirHtf, emaHtf, closeHtf] = request.security(syminfo.tickerid, htf, f_trend(), lookahead=barmerge.lookahead_on)
+// In Pine, SuperTrend direction -1 = up-trend, +1 = down-trend.
+upTrend   = dirHtf < 0 and closeHtf > emaHtf
+downTrend = dirHtf > 0 and closeHtf < emaHtf
+
+// ---------- Entry timeframe (the chart, use 15m) ----------------------------------------------------------------------
+rsi   = ta.rsi(close, rsiLen)
+k     = ta.sma(ta.stoch(rsi, rsi, rsi, stochLen), kSmooth)
+d     = ta.sma(k, dSmooth)
+// the cross must start INSIDE the zone: K was oversold/overbought on the previous bar
+longTrig  = ta.crossover(k, d)  and k[1] < osLevel
+shortTrig = ta.crossunder(k, d) and k[1] > obLevel
+
+volOk = volume > ta.sma(volume, volLen) * volMult
+inSession = not useSession or not na(time(timeframe.period, sessionStr, "UTC"))
+dow = dayofweek(time, "UTC")
+weekendOk = not skipWeekend or not (dow == dayofweek.saturday or dow == dayofweek.sunday or (dow == dayofweek.friday and hour(time, "UTC") >= 20))
+atr = ta.atr(atrLen)
+
+// ---------- Daily drawdown circuit breaker -----------------------------------------------------------------------------
+newDay = ta.change(time("D", "UTC")) != 0
+var float dayStartEq = strategy.equity
+if newDay
+    dayStartEq := strategy.equity
+breaker = strategy.equity <= dayStartEq * (1.0 - ddLimit / 100.0)
+
+// ---------- Orders (only on a CONFIRMED bar close) ---------------------------------------------------------------------
+var float slPrice = na
+var float tp1Price = na
+var float tp2Price = na
+tradeOk = barstate.isconfirmed and strategy.position_size == 0 and not breaker and inSession and weekendOk and volOk and not na(atr)
+
+if tradeOk and upTrend and longTrig
+    risk = atr * atrMult
+    slPrice := close - risk
+    tp1Price := close + risk            // 1R: take half and move the stop to break-even
+    tp2Price := close + rrTarget * risk // final target, never below 1:2
+    qty = strategy.equity * (riskPct / 100.0) / risk   // sized so that the stop loses riskPct of equity (price units)
+    strategy.entry("Long", strategy.long, qty=qty)
+
+if tradeOk and downTrend and shortTrig
+    risk = atr * atrMult
+    slPrice := close + risk
+    tp1Price := close - risk
+    tp2Price := close - rrTarget * risk
+    qty = strategy.equity * (riskPct / 100.0) / risk
+    strategy.entry("Short", strategy.short, qty=qty)
+
+// ---------- Exits: half at TP1, stop to break-even, rest at TP2 --------------------------------------------------------
+if strategy.position_size > 0
+    if high >= tp1Price
+        slPrice := math.max(slPrice, strategy.position_avg_price)
+    strategy.exit("Long TP1", "Long", qty_percent=50, limit=tp1Price, stop=slPrice)
+    strategy.exit("Long TP2", "Long", limit=tp2Price, stop=slPrice)
+
+if strategy.position_size < 0
+    if low <= tp1Price
+        slPrice := math.min(slPrice, strategy.position_avg_price)
+    strategy.exit("Short TP1", "Short", qty_percent=50, limit=tp1Price, stop=slPrice)
+    strategy.exit("Short TP2", "Short", limit=tp2Price, stop=slPrice)
+
+// ---------- Drawing ----------------------------------------------------------------------------------------------------
+plot(emaHtf, "4H EMA", color=color.new(color.orange, 0), linewidth=2)
+bgcolor(upTrend ? color.new(color.green, 92) : downTrend ? color.new(color.red, 92) : na, title="4H trend")
+plotshape(tradeOk and upTrend and longTrig, "Long", shape.triangleup, location.belowbar, color.green, size=size.small)
+plotshape(tradeOk and downTrend and shortTrig, "Short", shape.triangledown, location.abovebar, color.red, size=size.small)
+bgcolor(breaker ? color.new(color.gray, 80) : na, title="Daily drawdown breaker active")

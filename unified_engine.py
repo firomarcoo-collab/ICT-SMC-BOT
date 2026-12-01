@@ -402,6 +402,9 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
             if not fresh:
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = ["the data feed is not fresh: no confirmation on old candles"]
+            elif _guard(d, market, now_ts):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [_guard(d, market, now_ts)]
             elif in_cooldown(d, market, now_ts):
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [in_cooldown(d, market, now_ts)]
@@ -422,7 +425,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
         if alert is None and res.get("setup") and res["main"] and res["decision"] == "WAIT" and fresh:
             sid = res["main"]["id"]                                  # SETUP: a watch alert, once per main signal; never an entry instruction
-            if sid not in d.setdefault("setup_sent", {}) and not in_cooldown(d, market, now_ts):
+            if sid not in d.setdefault("setup_sent", {}) and not in_cooldown(d, market, now_ts) and not _guard(d, market, now_ts):
                 d["setup_sent"][sid] = int(now_ts)
                 lifecycle.move(d["life"], sid, "SETUP", now_ts)
                 alert = {"kind": "SETUP", "text": format_setup(res, digits), "side": res["side"] or res["main"]["side"], "id": sid,
@@ -434,6 +437,35 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         return alert
     except Exception:                                              # noqa: BLE001  (never stops the bot)
         return None
+
+
+def _guard(d, market, now_ts):
+    """Daily loss circuit breaker text (signals only, nothing is closed), '' when trading is allowed."""
+    try:
+        import daily_guard
+        if not daily_guard.enabled():
+            return ""
+        st = daily_guard.status(daily_guard.load_rows(), now_ts)
+        return (f"daily loss limit reached ({st['loss_pct']:.1f}% of {st['limit_pct']:.1f}%): no new signals today") if st["tripped"] else ""
+    except Exception:                                              # noqa: BLE001
+        return ""
+
+
+def guard_notice(now_ts):
+    """The one-per-day message when the limit is reached, else None."""
+    try:
+        import daily_guard
+        if not daily_guard.enabled():
+            return None
+        st = daily_guard.status(daily_guard.load_rows(), now_ts)
+        d = _load()
+        if st["tripped"] and d.get("guard_day") != st["day"]:
+            d["guard_day"] = st["day"]
+            _save(d)
+            return daily_guard.notice(st)
+    except Exception:                                              # noqa: BLE001
+        pass
+    return None
 
 
 def in_cooldown(d, market, now_ts):
@@ -604,6 +636,13 @@ def board(now_ts=None, markets_all=None):
         lines.append("  Data: " + ("last signal " + _age(max(ages), now_ts) if ages else "no live signal (votes expire after 1-6 h)"))
         for why in r["reasons"][1:]:
             lines.append(f"  - {why}")
+    try:
+        import daily_guard
+        g = daily_guard.status(daily_guard.load_rows(), now_ts)
+        lines.append(f"Daily guard: {g['trades']} finished trades today, net {g['net_r']:+.1f}R (about {g['loss_pct']:.1f}% lost, limit {g['limit_pct']:.1f}%)"
+                     + (" - LIMIT REACHED: no new signals today" if g["tripped"] else ""))
+    except Exception:                                              # noqa: BLE001
+        pass
     act = [(k, a) for k, a in d["active"].items() if a["status"] == "ACTIVE" and now_ts < a["expires"]]
     lines.append(f"Active confirmed signals: {len(act)}")
     for k, a in act:

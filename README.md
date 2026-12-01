@@ -646,3 +646,11 @@ last closed M5 price: the stop / invalidation is not broken, the price is not mo
 30% of the way to TP1 (no chasing). Otherwise the reason is printed ("the confirmation candle closed N min ago and ..."). `CONFIRM_MAX_AGE_BARS=0` restores the old strict rule.
 The setup carries `late_confirmation_s`. Technical stage lines (`STAGE ...`, SELECTIVE WAIT reasons) are also written to `bot_debug.log` (rotating, `BOT_DEBUG_LOG`); Telegram
 only gets clean signals. A window of 2 bars was asked for, but a 2-bar-old latest candle would mean the feed is missing candles, so the default is 1 (raise with the variable).
+
+## Daily loss circuit breaker and Pine Script (signals only)
+- `daily_guard.py`: when the finished trades of today (UTC day) lose `DAILY_MAX_LOSS_PCT` (default 3%) of the account (net R x `RISK_PERCENT`), the bot stops NEW confirmed
+  signals and setups for the rest of the day and tells you once. It never closes or cancels anything. It only knows finished journal trades, not floating P/L or real MT5 equity.
+  The board shows "Daily guard". Off: `DAILY_GUARD=0`.
+- `pine/smart_trend_continuation.pine`: TradingView v5 strategy for a VISUAL backtest of Smart Trend Continuation (4H SuperTrend + EMA200, 15m Stoch RSI pullback, volume,
+  session/weekend filter, ATR stop, TP1 1R then break-even, final target >= 2R, 3% daily drawdown breaker). Not compiled by the author: paste it in TradingView and send the
+  error text if there is one. It places no real orders.

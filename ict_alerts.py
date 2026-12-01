@@ -1519,6 +1519,10 @@ def run():
             offsets.clear()
             offsets.update(load_offsets(os.environ, names))
             print(f"Price offsets updated: {offsets}", flush=True)
+        _gn = unified_engine.guard_notice(now_ts)       # daily loss limit reached: one notice per UTC day, nothing is closed
+        if _gn:
+            print(f"[{stamp} daily guard] limit reached", flush=True)
+            notify(_gn, alert=True)
         if use_selective and now_ts % 300 < 180:  # first 3 minutes of each M5 candle
             bucket = now_ts // 300
             for name in names:

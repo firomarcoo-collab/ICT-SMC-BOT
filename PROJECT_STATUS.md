@@ -183,3 +183,5 @@ Suite 411 passed. Not measured on live results; expect fewer signals. Verify wit
 - One-trade merge (tests pass): module alerts reworded as analysis (tones kept), SETUP alert kept (once per main signal, no entry, no tracking). Not live-measured.
 
 - Late-scan fix (tests 619 passed): the "confirmation candle is too old" rule now has a guarded window (price checks), `CONFIRM_MAX_AGE_BARS`; rotating `bot_debug.log`. Pulse stays an alert + vote, Scalper stays level 2 (user decision). Not live-measured; the rate of lost signals before/after is unknown.
+
+- Daily loss circuit breaker (signals only) + Pine Script visual backtest added (tests 628 passed). Pine file not compiled on TradingView by me. Next: three new strategies (SuperTrend/StochRSI trend continuation, volume breakout, VWAP mean reversion) as SHADOW modules first.
