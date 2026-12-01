@@ -837,6 +837,13 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
             trend_strategies.log(trend_strategies.scan(market, _cd, now_ts, session_engine.status(market, now_ts).get("allowed")))
     except Exception as _e:                                           # noqa: BLE001
         log.info("trend_strategies shadow skipped for %s: %s", name, _e)
+    try:                                                              # ICT concept features (daily bias, FVG/OB/breaker quality, sweep quality): SHADOW only
+        import concept_features
+        if concept_features.enabled():
+            concept_features.log(concept_features.snapshot(market, {"m15": selective.closed_only(data["m15"], 900, now_ts),
+                                                                      "d1": selective.closed_only(data.get("d1") or [], 86400, now_ts)}, now_ts))
+    except Exception as _e:                                           # noqa: BLE001
+        log.info("concept_features shadow skipped for %s: %s", name, _e)
     m5_closed = selective.closed_only(data["m5"], 300, now_ts)
     if m5_closed and int(m5_closed[-1]["time"].timestamp()) + 300 < now_ts - now_ts % 300:
         return f"{name}: waiting for the latest M5 candle to be listed", None, True

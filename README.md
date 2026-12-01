@@ -663,3 +663,14 @@ Logged to `strategy_shadow.jsonl` for comparison; they never send an alert and n
 3. **VWAP Mean Reversion**: today's M5 bars, previous bar closed beyond VWAP +/- 2 SD (and more than 1 ATR away), last closed bar reverses back inside; target VWAP.
 All: ATR stop (1.5 x ATR), TP1 = 1R, TP2 >= 2R, R:R below 2 and the liquid-session filter are recorded as vetoes. Off: `TREND_STRATEGIES=0`.
 Outcomes of these shadow setups are NOT tracked yet, so there is no win-rate figure: that must be measured before any of them is allowed to influence the unified signal.
+
+## ICT concept features (SHADOW ONLY, `concept_features.py`)
+Measured on top of `structure.py` (no new signal, no alert, no change to a confirmation); snapshots go to `concepts_shadow.jsonl` once per market and M15 bar.
+- **Daily bias** from the last two CLOSED daily candles (close beyond the previous high/low, or a decisive body in the top / bottom third).
+- **FVG**: fill % (deepest penetration), midpoint (CE), size / ATR strength, fresh / partially filled / filled.
+- **Order block**: fresh / mitigated / broken and the push away from it in ATR; **breaker** (an OB that failed and flipped polarity, already produced by `structure.order_blocks`,
+  not traded by SELECTIVE); **FVG + OB overlap** as confluence. Zone quality 0-100 = freshness 35 + strength 30 + overlap 25 + CE untouched 10.
+- **Sweep quality** 0-100: depth in a sane range, close back inside, displacement away within 3 bars, major level (previous day / week / Asia). A wick deeper than 1.5 ATR is flagged as a breakout risk.
+All thresholds are assumptions of this project, not measured edges. The 8 candlestick patterns and the "3 FVG types" of the TikTok account are NOT implemented: that content could not be
+read and nothing was invented. Next step before any of this may count: compare the logged features with real outcomes (before / after) and decide.
+Off: `CONCEPT_FEATURES=0`.

@@ -187,3 +187,5 @@ Suite 411 passed. Not measured on live results; expect fewer signals. Verify wit
 - Daily loss circuit breaker (signals only) + Pine Script visual backtest added (tests 628 passed). Pine file not compiled on TradingView by me. Next: three new strategies (SuperTrend/StochRSI trend continuation, volume breakout, VWAP mean reversion) as SHADOW modules first.
 
 - Three extra strategies added as SHADOW modules (tests 639 passed): Smart Trend Continuation, Volume Breakout, VWAP Mean Reversion; logged only, no alerts. Not done: outcome tracking for them, promotion rules, live measurement, Pine Script for the other two, news filter additions beyond the existing ones.
+
+- ICT concept features added as SHADOW (tests 648 passed): daily bias, FVG fill % / strength, OB freshness / strength, breaker, FVG+OB overlap, sweep quality, logged to concepts_shadow.jsonl. Correction to the earlier analysis: breaker zones already existed in structure.py (not traded). Not done: candle patterns and FVG "types" (source unreadable), before/after backtest of the concepts, any effect on the unified score. Backup tag backup-before-ict-concepts-2dec exists locally (push 403).
