@@ -654,3 +654,12 @@ only gets clean signals. A window of 2 bars was asked for, but a 2-bar-old lates
 - `pine/smart_trend_continuation.pine`: TradingView v5 strategy for a VISUAL backtest of Smart Trend Continuation (4H SuperTrend + EMA200, 15m Stoch RSI pullback, volume,
   session/weekend filter, ATR stop, TP1 1R then break-even, final target >= 2R, 3% daily drawdown breaker). Not compiled by the author: paste it in TradingView and send the
   error text if there is one. It places no real orders.
+
+## Three extra strategies (SHADOW ONLY, `trend_strategies.py`)
+Logged to `strategy_shadow.jsonl` for comparison; they never send an alert and never change a confirmation. Summary: `python trend_strategies.py`.
+1. **Smart Trend Continuation**: 4H SuperTrend + EMA200 (needs 210 closed H4 bars, else no verdict), 15m Stochastic RSI leaving <20 / >80 with a K/D cross, volume >= 1x its 20-bar average.
+2. **Volume Breakout**: Bollinger bandwidth squeeze (lowest 20% of the last 100 and clearly below the median), then a CLOSED candle outside the band with volume > 2x average.
+   No volume data = no signal (never guessed).
+3. **VWAP Mean Reversion**: today's M5 bars, previous bar closed beyond VWAP +/- 2 SD (and more than 1 ATR away), last closed bar reverses back inside; target VWAP.
+All: ATR stop (1.5 x ATR), TP1 = 1R, TP2 >= 2R, R:R below 2 and the liquid-session filter are recorded as vetoes. Off: `TREND_STRATEGIES=0`.
+Outcomes of these shadow setups are NOT tracked yet, so there is no win-rate figure: that must be measured before any of them is allowed to influence the unified signal.

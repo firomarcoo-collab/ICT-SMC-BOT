@@ -185,3 +185,5 @@ Suite 411 passed. Not measured on live results; expect fewer signals. Verify wit
 - Late-scan fix (tests 619 passed): the "confirmation candle is too old" rule now has a guarded window (price checks), `CONFIRM_MAX_AGE_BARS`; rotating `bot_debug.log`. Pulse stays an alert + vote, Scalper stays level 2 (user decision). Not live-measured; the rate of lost signals before/after is unknown.
 
 - Daily loss circuit breaker (signals only) + Pine Script visual backtest added (tests 628 passed). Pine file not compiled on TradingView by me. Next: three new strategies (SuperTrend/StochRSI trend continuation, volume breakout, VWAP mean reversion) as SHADOW modules first.
+
+- Three extra strategies added as SHADOW modules (tests 639 passed): Smart Trend Continuation, Volume Breakout, VWAP Mean Reversion; logged only, no alerts. Not done: outcome tracking for them, promotion rules, live measurement, Pine Script for the other two, news filter additions beyond the existing ones.

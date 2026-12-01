@@ -829,6 +829,14 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
     if status != "LIVE":
         rejections.log(market, None, "BLOCKED", [f"data {status}"], now_ts)
         return f"{name}: SELECTIVE WAIT (data {status})", None, False
+    try:                                                              # three extra strategies, SHADOW only: logged, never alerted
+        import trend_strategies
+        if trend_strategies.enabled():
+            _cd = {"m5": selective.closed_only(data["m5"], 300, now_ts), "m15": selective.closed_only(data["m15"], 900, now_ts),
+                   "h4": selective.closed_only(data["h4"], 14400, now_ts)}
+            trend_strategies.log(trend_strategies.scan(market, _cd, now_ts, session_engine.status(market, now_ts).get("allowed")))
+    except Exception as _e:                                           # noqa: BLE001
+        log.info("trend_strategies shadow skipped for %s: %s", name, _e)
     m5_closed = selective.closed_only(data["m5"], 300, now_ts)
     if m5_closed and int(m5_closed[-1]["time"].timestamp()) + 300 < now_ts - now_ts % 300:
         return f"{name}: waiting for the latest M5 candle to be listed", None, True

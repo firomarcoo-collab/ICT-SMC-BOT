@@ -29,3 +29,4 @@ signal_manager.json
 unified_state.json
 shadow_scores.jsonl
 bot_debug.log*
+strategy_shadow.jsonl
