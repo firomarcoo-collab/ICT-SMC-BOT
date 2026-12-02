@@ -194,3 +194,6 @@ Suite 411 passed. Not measured on live results; expect fewer signals. Verify wit
 
 ## Unified Signal Confirmation (done)
 H4/H1/M15 agreement, Fibonacci leg-direction hard block, pending-setup invalidation, new alert labels, decision trace log, 12 scenario tests (669 tests pass). Not measured live. Backup tag `backup-before-unified-confirm-2dec` is local only (push returns 403).
+
+## Master Direction Engine (done)
+Central direction state, one-active-signal-per-market block (incl. opposite signals), [STRATEGY CONFLICT] notice, central decision log, confirmed alert with H4/H1/M15 lines and signal time. 682 tests pass. Not measured live; Order Flow Pulse remains a candle estimate.

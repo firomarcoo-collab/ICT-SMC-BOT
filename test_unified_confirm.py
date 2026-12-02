@@ -47,7 +47,8 @@ def test_6_strategy_disagreement_is_waiting():
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 30)
     main(setup=BUY)
     assert ue.decide("XAUUSD", NOW)["decision"] in ("WAIT", "NO TRADE")
-    assert ue.run_market("XAUUSD", NOW) is None
+    a = ue.run_market("XAUUSD", NOW)
+    assert a is None or a["kind"] == "CONFLICT"                    # information only, never an entry
 
 
 def test_7_quality_90_but_mandatory_missing_no_entry():

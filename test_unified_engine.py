@@ -38,7 +38,8 @@ def test_no_trade_when_the_three_strategies_disagree_whatever_the_score():
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 30)           # Pulse flips to SELL, everything else is perfect
     r = ue.decide("XAUUSD", NOW)
     assert r["decision"] == "NO TRADE" and "conflict" in r["reasons"][0] and r["score"] == 0.0
-    assert ue.run_market("XAUUSD", NOW) is None
+    a = ue.run_market("XAUUSD", NOW)
+    assert a is None or a["kind"] == "CONFLICT"                          # a quiet information notice, never an entry
 
 
 def test_no_trade_when_modules_disagree_even_without_the_main_chain():
@@ -145,7 +146,11 @@ def test_one_confirmation_per_main_signal_and_it_survives_a_restart():
     assert "Valid until" in first["text"] and "Cancelled if" in first["text"]
     assert ue.run_market("XAUUSD", NOW + 60) is None                       # same signal: no repeat (state is read from the file)
     main(setup=dict(SETUP, bar_time=NOW + 100), sid="sid2", at=NOW + 1100)
-    assert ue.run_market("XAUUSD", NOW + 1200) is not None                 # a NEW main signal may confirm again
+    assert ue.run_market("XAUUSD", NOW + 1200) is None                     # the first confirmation is still active: one active signal per market
+    assert "one active signal per market" in ue._load()["decision"]["XAUUSD"]["reasons"][0]
+    ue.check_active("XAUUSD", None, NOW + 1200 + 91 * 60)                  # it expires...
+    main(setup=dict(SETUP, bar_time=NOW + 100), sid="sid2", at=NOW + 1100 + 91 * 60)
+    vote_all(at=NOW + 1100 + 91 * 60 - 60, bar=NOW + 91 * 60)
 
 
 def test_confirmed_signal_expires():

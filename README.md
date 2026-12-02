@@ -691,3 +691,9 @@ Only the unified `[UNIFIED CONFIRMED BUY]` / `[UNIFIED CONFIRMED SELL]` alert is
 - Hard blocks in `unified_engine.decide()` (no score or waiver can override): the six mandatory structural conditions; H4 vs H1 disagreement; a side against H1 or H4 (countertrend); M15 structure against the side; **Fibonacci leg conflict** (latest M15 impulse leg opposite to the side stays WAITING until a leg in the trade direction forms). Switches: `HTF_STRICT`, `FIB_LEG_STRICT` (default on).
 - Invalidation: a full M15 close beyond the setup's invalidation level cancels a PENDING setup too; its id is stored in `invalid` and can never be confirmed later. Zone invalidation is separate from the hard stop.
 - Live threshold stays 85 (`UNIFIED_MIN`). Decision trace per market goes to `bot_debug.log`. Tests: `test_unified_confirm.py`.
+
+## Master Direction Engine (one market, one direction)
+`unified_engine.decide()` now also returns the central market direction: BULLISH / BEARISH (H4 and H1 agree), NEUTRAL, CONFLICTED (H4 vs H1 or strategies disagree) or WAITING FOR CONFIRMATION. Strategies are evidence providers: their opinions that disagree with the bias are kept in `disagree` and the log, never deleted, and none can set or override the direction.
+- One active confirmed signal per market: while it lives, any other setup (the opposite side above all) is blocked. A reversal needs the old signal cancelled (M15 close beyond its invalidation), the cooldown, and a full new confirmation.
+- Message classes: `[UNIFIED CONFIRMED BUY/SELL]` (actionable, includes H4/H1/M15 lines, zone, hard SL, TP1, TP2, RR, score, time), `[MARKET ANALYSIS]`, `[WAITING FOR CONFIRMATION]`, `[STRATEGY CONFLICT] [NO TRADE]` (quiet, once per disagreement per 3 h), `[SETUP INVALIDATED]`.
+- Central decision log: `unified_decisions.jsonl` (one JSON line per market when the picture changes; override with `UNIFIED_LOG_FILE`). Tests: `test_master_direction.py`.

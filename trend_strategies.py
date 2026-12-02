@@ -282,7 +282,7 @@ def alerts_on():
 def format_analysis(ev, digits=2):
     """Analysis alert for a setup that passed every veto. NOT an entry instruction: the entry signal is the unified CONFIRMED only."""
     f = lambda v: f"{v:.{digits}f}"                                # noqa: E731
-    return (f"KENAN TRADER AI - [ANALYSIS ONLY] Not an entry instruction\nSTRATEGY ANALYSIS (not an entry signal)\n{ev['market']} | {NAMES.get(ev['strategy'], ev['strategy'])} | {ev['side'].upper()} idea\n"
+    return (f"KENAN TRADER AI - [MARKET ANALYSIS] [ANALYSIS ONLY] Not an entry instruction\nSTRATEGY ANALYSIS (not an entry signal)\n{ev['market']} | {NAMES.get(ev['strategy'], ev['strategy'])} | {ev['side'].upper()} idea\n"
             f"Why: {ev['reason']}\nReference levels: price {f(ev['entry'])}, stop {f(ev['sl'])}, TP1 {f(ev['tp1'])} (then break-even), TP2 {f(ev['tp2'])}, R:R 1:{ev['rr']}\n"
             "Analysis from one strategy that has no measured results yet. Do not place an order from this message; wait for the unified CONFIRMED BUY/SELL. Signal only.")
 

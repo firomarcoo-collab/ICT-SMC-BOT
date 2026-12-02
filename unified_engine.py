@@ -291,7 +291,7 @@ def h1_against(live, side):
     return {k for k, v in live.items() if v.get("h1") == bad}
 
 
-def decide(market, now_ts=None, d=None):
+def _decide(market, now_ts=None, d=None):
     """Pure decision from the stored state. Returns decision, score, modules, levels, reasons, main, id."""
     market = _canon(market)
     now_ts = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
@@ -426,16 +426,83 @@ def format_alert(res, digits=2, now_ts=None):
         f"Order Flow Pulse (momentum): {pulse_note(votes)}", "",
         f"Confluence Score: {res['score']:.0f}/100 (counts conditions, not a win probability)",
         "Timeframe: M15 entry (H4/H1 context)", f"Market Bias: {bias}",
-        f"Higher timeframes: H4 {tr.get('h4', '-')} | H1 {tr.get('h1', '-')}",
+        f"H4 bias: {tr.get('h4', '-')} | H1 confirmation: {tr.get('h1', '-')} | M15 entry confirmation: {tr.get('m15', '-')} (closed candle)",
+        f"Market direction: {res.get('direction', bias)}",
         f"Liquidity: {rep.get('liquidity') or '-'}", f"Structure: {rep.get('structure') or '-'}",
         f"Displacement: {rep.get('reversal') or '-'}", f"FVG/OB Retest: {rep.get('retest') or '-'}",
         f"Confirmation: {rep.get('confirm') or '-'}", "",
         f"Fibonacci: {res.get('fib', '-')}",
         _concept_line(res["market"], side, now_ts),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
+        f"Signal time: {_utc(now_ts)}",
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
         f"Cancelled if: a full M15 candle closes beyond {_n(ee, digits)}, or a module turns against it.",
         "Status: VALID TRADE SIGNAL", "Signal only: place the trade yourself in MT5. No win rate is guaranteed."])
+
+
+def bias_state(main, live):
+    """Central market direction from H4 + H1 (the main chain's own trends; module votes only supply H1 when there is no main chain).
+    BULLISH / BEARISH only when H4 and H1 agree; opposite = CONFLICTED; anything else = NEUTRAL. Strategies never set it by themselves."""
+    tr = (main or {}).get("trends") or {}
+    h4, h1 = tr.get("h4"), tr.get("h1")
+    if h1 is None:
+        h1s = {v.get("h1") for v in live.values() if v.get("h1") in ("up", "down")}
+        h1 = next(iter(h1s)) if len(h1s) == 1 else None
+    if {h4, h1} == {"up", "down"}:
+        return "CONFLICTED", h4, h1
+    if h4 == h1 == "up":
+        return "BULLISH", h4, h1
+    if h4 == h1 == "down":
+        return "BEARISH", h4, h1
+    return "NEUTRAL", h4, h1
+
+
+def decide(market, now_ts=None, d=None):
+    """_decide() plus the central direction: direction (BULLISH / BEARISH / NEUTRAL / CONFLICTED / WAITING FOR CONFIRMATION), bias and the
+    strategy opinions that disagree with it (kept for diagnostics, never deleted)."""
+    market = _canon(market)
+    now_ts = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
+    d = d or _load()
+    out = _decide(market, now_ts, d)
+    votes, main = _live(d, market, now_ts)
+    live = {k: v for k, v in votes.items() if v.get("side")}
+    bias, h4, h1 = bias_state(main, live)
+    out["bias"], out["h4"], out["h1"] = bias, h4, h1
+    want = {"BULLISH": "buy", "BEARISH": "sell"}.get(bias)
+    out["disagree"] = sorted(LABEL[k] + " " + v["side"].upper() for k, v in live.items() if want and v["side"] != want)
+    if out["decision"].startswith("CONFIRMED"):
+        out["direction"] = bias
+    elif out["decision"] == "NO TRADE" or bias == "CONFLICTED":
+        out["direction"] = "CONFLICTED"
+    elif bias in ("BULLISH", "BEARISH") and out.get("side") and main:
+        out["direction"] = "WAITING FOR CONFIRMATION"
+    else:
+        out["direction"] = "NEUTRAL" if bias == "NEUTRAL" else "WAITING FOR CONFIRMATION"
+    return out
+
+
+def decision_log_file():
+    return os.environ.get("UNIFIED_LOG_FILE", "unified_decisions.jsonl")
+
+
+def log_decision(market, now_ts, res):
+    """Central decision log: one JSON line per market when the picture changes (why BUY / SELL / WAITING / NO TRADE). Never raises."""
+    try:
+        m = res.get("main") or {}
+        tr, c, p = m.get("trends") or {}, m.get("checks") or {}, m.get("parts") or {}
+        row = {"ts": int(now_ts), "market": market, "direction": res.get("direction"), "h4": tr.get("h4"), "h1": tr.get("h1"),
+               "m15": tr.get("m15"), "strategies": res.get("modules"), "disagree": res.get("disagree"),
+               "sweep": bool(c.get("liquidity")), "choch_bos": bool(c.get("bos_mss")), "displacement": (p.get("displacement") or 0) > 0,
+               "zone": bool(c.get("fvg_ob")), "retest": bool(c.get("retest")), "confirm": bool(c.get("confirm")),
+               "fib_leg": tr.get("fib_leg"), "volume_estimate": (res.get("modules") or {}).get("pulse"),
+               "score": res.get("score"), "decision": res.get("decision"), "reasons": res.get("reasons")}
+        key = json.dumps({k: v for k, v in row.items() if k != "ts"}, sort_keys=True, default=str)
+        if _TRACE.get("log:" + market) != key:
+            _TRACE["log:" + market] = key
+            with open(decision_log_file(), "a") as f:
+                f.write(json.dumps(row, default=str) + "\n")
+    except Exception:                                              # noqa: BLE001
+        pass
 
 
 _TRACE = {}
@@ -459,6 +526,13 @@ def trace(market, res):
         pass
 
 
+def format_conflict(res):
+    """[STRATEGY CONFLICT]: the strategies disagree, so there is no trade. Information only; the disagreement is kept, not hidden."""
+    who = "; ".join(res["reasons"][:2]) or "strategies disagree"
+    return (f"KENAN TRADER AI - [STRATEGY CONFLICT] [NO TRADE]\n{res['market']} | Market direction: CONFLICTED\n{who}\n"
+            "No entry is authorised while the strategies or timeframes disagree. Waiting for a new confirmed structure. Not an entry instruction.")
+
+
 def run_market(market, now_ts, digits=2, fresh=True, gate=None):
     """Called after every scan of a market. Returns an alert dict ONCE per main signal when the decision is CONFIRMED, else None.
     fresh=False (the data feed is lagging) never confirms. The decision is stored for the board. Never raises."""
@@ -467,6 +541,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         d = _load()
         res = decide(market, now_ts, d)
         trace(market, res)
+        log_decision(market, now_ts, res)
         d.setdefault("decision", {})[market] = {k: res[k] for k in ("decision", "score", "modules", "reasons", "side")} | {"ts": int(now_ts)}
         alert = None
         try:                                                       # shadow score (directive weights): logged only, never decides
@@ -485,6 +560,9 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
             elif _guard(d, market, now_ts):
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [_guard(d, market, now_ts)]
+            elif _active_block(d, market, res["side"], res["id"], now_ts):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [_active_block(d, market, res["side"], res["id"], now_ts)]
             elif in_cooldown(d, market, now_ts):
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [in_cooldown(d, market, now_ts)]
@@ -511,6 +589,14 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 lifecycle.move(d["life"], sid, "SETUP", now_ts)
                 alert = {"kind": "SETUP", "text": format_setup(res, digits), "side": res["side"] or res["main"]["side"], "id": sid,
                          "market": market, "setup": None, "bar_time": res["main"].get("bar_time"), "main_id": sid, "decision_id": None}
+        if alert is None and res["decision"] == "NO TRADE" and fresh:         # one quiet conflict notice per market and disagreement, then 3 h silence
+            ck = f"{market}|{'|'.join(res['reasons'])}"
+            sent = d.setdefault("conflict_sent", {})
+            if now_ts - sent.get(ck, 0) > 3 * 3600:
+                sent[ck] = int(now_ts)
+                alert = {"kind": "CONFLICT", "text": format_conflict(res), "side": None, "id": ck, "market": market, "setup": None,
+                         "bar_time": None, "main_id": None, "decision_id": None}
+        d["conflict_sent"] = {k: t for k, t in d.get("conflict_sent", {}).items() if now_ts - t < 86400}
         d["setup_sent"] = {k: t for k, t in d.get("setup_sent", {}).items() if now_ts - t < 3 * 86400}
         d["sent"] = {k: t for k, t in d["sent"].items() if now_ts - t < 3 * 86400}
         d["active"] = {k: a for k, a in d["active"].items() if now_ts - a["ts"] < 3 * 86400}
@@ -556,6 +642,17 @@ def in_cooldown(d, market, now_ts):
     if t is None or now_ts - t >= cooldown_sec():
         return ""
     return f"cooldown after the last signal ended: {int((cooldown_sec() - (now_ts - t)) // 60) + 1} min left"
+
+
+def _active_block(d, market, side, sid, now_ts):
+    """One active confirmed signal per market. A different setup (the opposite side above all) is not authorised while it lives: a genuine
+    reversal first cancels the old signal (M15 close beyond its invalidation) and then passes the whole confirmation again after the cooldown."""
+    market = _canon(market)
+    for k, a in d["active"].items():
+        if a["market"] == market and a["status"] == "ACTIVE" and now_ts < a["expires"] and k != sid:
+            kind = "opposite signal blocked" if a["side"] != side else "another setup blocked"
+            return f"{kind}: {market} already has an active {a['side'].upper()} signal (one active signal per market)"
+    return ""
 
 
 def _corr_block(d, market, side, now_ts):

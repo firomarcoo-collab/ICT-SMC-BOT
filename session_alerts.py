@@ -387,7 +387,7 @@ def render(ev, digits=2):
     foot = "⚠️ Signal only: place the trade yourself in MT5. No win rate is guaranteed."
     if kind == "SIGNAL":
         est = "\n(ESTIMATE from candle volume, not real order flow.)" if "Pulse" in name else ""
-        lines = [f"🟢 [{name.upper()}] — {head}", "[ANALYSIS ONLY] Not an entry instruction. ANALYSIS of this strategy only: not a pending order and not an entry instruction. "
+        lines = [f"🟢 [{name.upper()}] — {head}", "[MARKET ANALYSIS] [ANALYSIS ONLY] Not an entry instruction. ANALYSIS of this strategy only: not a pending order and not an entry instruction. "
                  "Only the unified CONFIRMED BUY/SELL is the entry signal.", f"Why: {ev['reason']}",
                  "📌 Analysis levels:",
                  f"- Reference level: {f(ev['entry'])}" + (" (FVG midpoint)" if name == "ICT Session Scalper" else ""),
