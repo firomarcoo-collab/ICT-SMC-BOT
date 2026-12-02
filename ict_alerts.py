@@ -1577,9 +1577,9 @@ def run():
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,
                                                         gate=analysis_gate(name, now_ts, offsets) if trade_analysis.enabled() else None)
-                        if uni and uni.get("kind") == "CONFLICT":    # information only: no tone, no tracking, no signal count
+                        if uni and uni.get("kind") == "CONFLICT":    # notice with tone and notification; no tracking, no signal count, never an entry
                             print(f"[{stamp} unified] {mkt}: STRATEGY CONFLICT (no trade)", flush=True)
-                            notify(uni["text"], alert=False)
+                            notify(uni["text"], alert=True)
                         elif uni and uni.get("kind") == "SETUP":       # watch alert: tone and notification, but no entry, no tracking, no signal count
                             print(f"[{stamp} unified] {mkt}: SETUP (watch only)", flush=True)
                             notify(uni["text"], alert=True, side=uni["side"])
