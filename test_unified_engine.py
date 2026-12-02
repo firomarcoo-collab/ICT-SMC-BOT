@@ -141,7 +141,7 @@ def test_score_below_80_waits_even_when_directions_agree(monkeypatch):
 def test_one_confirmation_per_main_signal_and_it_survives_a_restart():
     vote_all(); main()
     first = ue.run_market("XAUUSD", NOW)
-    assert first and first["text"].startswith("KENAN TRADER AI - CONFIRMED BUY") and "not real order flow" in first["text"]
+    assert first and first["text"].startswith("KENAN TRADER AI - [UNIFIED CONFIRMED BUY]") and "not real order flow" in first["text"]
     assert "Valid until" in first["text"] and "Cancelled if" in first["text"]
     assert ue.run_market("XAUUSD", NOW + 60) is None                       # same signal: no repeat (state is read from the file)
     main(setup=dict(SETUP, bar_time=NOW + 100), sid="sid2", at=NOW + 1100)
@@ -249,6 +249,7 @@ def test_fib_missing_without_a_strong_confirmation_waits(monkeypatch, what):
     monkeypatch.setenv("FIB_GATE", "1")
     setup = dict(SETUP, score100=92)
     if what == "h1_against":
+        monkeypatch.setenv("HTF_STRICT", "0")                          # isolates the waiver rule (the strict H4/H1 rule is tested in test_unified_confirm)
         setup["trends"] = {"h4": "up", "h1": "down"}
     if what == "main_score_low":
         setup["score100"] = 85
@@ -305,6 +306,7 @@ def test_h1_gate_can_be_switched_off(monkeypatch):
 
 
 def test_sell_against_h1_up_is_blocked_too():
-    vote_all(h1="up", direction="short"); main(setup=dict(SETUP, side="sell", entry=2000.0, sl=2010.0, tp=1980.0, tp1=1990.0))
+    vote_all(h1="up", direction="short"); main(setup=dict(SETUP, side="sell", entry=2000.0, sl=2010.0, tp=1980.0, tp1=1990.0,
+                                                  trends={"h4": "down", "h1": "down", "m15": "down"}))
     r = ue.decide("XAUUSD", NOW)
     assert r["decision"] == "WAIT" and "against the H1 trend" in " ".join(r["reasons"]), r

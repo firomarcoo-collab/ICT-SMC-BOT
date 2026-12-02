@@ -372,7 +372,12 @@ def fib_gate(ev, m15):
         inside, text = selective.evaluate_fibonacci(ev.get("model", "SMC_PRIME"), m15 or [], side, ev["entry"], ev.get("zone"), lo, hi)
     except Exception:                                                              # noqa: BLE001
         inside, text = None, "Fib: could not be computed"
-    return dict(ev, fib_ok=inside, fib=text)
+    try:
+        import structure as _st
+        leg = (_st.premium_discount(m15 or [], 3) or {}).get("direction") or "none"
+    except Exception:                                                              # noqa: BLE001
+        leg = "none"
+    return dict(ev, fib_ok=inside, fib=text, fib_leg=leg)
 
 
 def render(ev, digits=2):
@@ -382,7 +387,7 @@ def render(ev, digits=2):
     foot = "⚠️ Signal only: place the trade yourself in MT5. No win rate is guaranteed."
     if kind == "SIGNAL":
         est = "\n(ESTIMATE from candle volume, not real order flow.)" if "Pulse" in name else ""
-        lines = [f"🟢 [{name.upper()}] — {head}", "ANALYSIS of this strategy only: not a pending order and not an entry instruction. "
+        lines = [f"🟢 [{name.upper()}] — {head}", "[ANALYSIS ONLY] Not an entry instruction. ANALYSIS of this strategy only: not a pending order and not an entry instruction. "
                  "Only the unified CONFIRMED BUY/SELL is the entry signal.", f"Why: {ev['reason']}",
                  "📌 Analysis levels:",
                  f"- Reference level: {f(ev['entry'])}" + (" (FVG midpoint)" if name == "ICT Session Scalper" else ""),

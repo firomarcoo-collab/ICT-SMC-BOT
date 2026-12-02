@@ -102,6 +102,7 @@ def _load():
     d.setdefault("active", {})
     d.setdefault("life", {})
     d.setdefault("cooldown", {})
+    d.setdefault("invalid", {})
     return _merge_aliases(d)
 
 
@@ -200,7 +201,9 @@ def record_main(market, setup, report, now_ts, sid, checks=None, decision_id=Non
                          "early_exit": setup.get("early_exit"), "score100": setup.get("score100"),
                          "trends": setup.get("trends") or {}, "report": report or {}, "checks": dict(checks or {}),
                          "parts": dict(setup.get("score_parts") or {}), "bar_time": setup.get("bar_time"),
-                         "decision_id": decision_id, "setup": setup}
+                         "decision_id": decision_id, "setup": setup,
+                         "invalidation": {"reference": setup.get("entry"), "hard_sl": setup["sl"], "level": setup.get("early_exit"),
+                                          "timeframe": "M15 close", "zone": setup.get("zone")}}
     _save(d)
     return True
 
@@ -238,6 +241,41 @@ def _checks(key, v, side, now_ts):
 LEVELS = (("smc", "Level 1 - Market Structure & Direction (SMC Prime)"),
           ("scalper", "Level 2 - Liquidity & Entry Timing (ICT Session Scalper)"),
           ("pulse", "Level 3 - Momentum Confirmation (Order Flow Pulse, candle-based estimate)"))
+
+
+def htf_strict():
+    """H4/H1/M15 must agree with the side; a conflict is WAITING (HTF_STRICT=0 switches it off)."""
+    return os.environ.get("HTF_STRICT", "1") != "0"
+
+
+def fib_leg_strict():
+    """The latest M15 impulse leg must point the same way as the trade, with no waiver (FIB_LEG_STRICT=0 switches it off)."""
+    return os.environ.get("FIB_LEG_STRICT", "1") != "0"
+
+
+def structural_conflicts(main):
+    """Hard direction conflicts in the main signal's own context. Returns a list of texts (empty = none)."""
+    side = main["side"]
+    want = "up" if side in ("buy", "long") else "down"
+    opp = "down" if want == "up" else "up"
+    tr = main.get("trends") or {}
+    out = []
+    if htf_strict():
+        h4, h1, m15 = tr.get("h4"), tr.get("h1"), tr.get("m15")
+        if {h4, h1} == {"up", "down"}:
+            out.append(f"H4 ({h4}) and H1 ({h1}) disagree: no direction")
+        else:
+            if h1 == opp:
+                out.append(f"countertrend: H1 is {h1}, the setup is {side.upper()}")
+            if h4 == opp:
+                out.append(f"countertrend: H4 is {h4}, the setup is {side.upper()}")
+        if m15 == opp:
+            out.append(f"M15 structure is {m15}, against the {side.upper()} confirmation")
+    if fib_leg_strict() and tr.get("fib_leg") == opp:
+        leg = "bearish" if opp == "down" else "bullish"
+        out.append(f"Fibonacci leg conflict: the latest M15 impulse leg is {leg}; a {side.upper()} stays unconfirmed until a "
+                   f"{'bullish' if want == 'up' else 'bearish'} leg forms")
+    return out
 
 
 def h1_gate():
@@ -278,6 +316,15 @@ def decide(market, now_ts=None, d=None):
     lost = mandatory(main)
     if lost:                                                       # never compensated by points
         out["reasons"].append("mandatory condition missing: " + ", ".join(lost))
+        return out
+    if main["id"] in (d.get("invalid") or {}):                     # an invalidated setup is cancelled: its old confirmation can never come back
+        out["reasons"].append("setup invalidated: " + str(d["invalid"][main["id"]]))
+        out["invalidated"] = True
+        return out
+    conflicts = structural_conflicts(main)
+    if conflicts:                                                  # never compensated by points or a waiver
+        out["reasons"] += conflicts
+        out["conflict"] = True
         return out
     stop = False
     against = h1_against(live, side)
@@ -339,8 +386,8 @@ def format_setup(res, digits=2):
     m = res["main"]
     side = (res["side"] or m["side"]).upper()
     missing = "; ".join(res["reasons"][:3]) or "waiting for the last conditions"
-    return (f"KENAN TRADER AI - SETUP (watch only, NOT an entry)\n{res['market']} | {side} idea | Confluence Score {res['score']:.0f}/100 "
-            f"(needs {min_score():.0f})\nWhat is missing: {missing}\n"
+    return (f"KENAN TRADER AI - [WAITING FOR CONFIRMATION] (watch only, NOT an entry)\n{res['market']} | {side} idea | Confluence Score {res['score']:.0f}/100 "
+            f"(needs {min_score():.0f})\nMissing conditions: {missing}\n"
             f"Reference levels: main-chain zone {_n(m.get('entry'), digits)}, invalidation {_n(m.get('sl'), digits)}.\n"
             "Do not place any order from this message. Wait for CONFIRMED BUY/SELL. Signal only, no result is guaranteed.")
 
@@ -366,12 +413,14 @@ def format_alert(res, digits=2, now_ts=None):
     until = _utc(now_ts + valid_minutes() * 60)
     ee = m.get("early_exit")
     return "\n".join([
-        f"KENAN TRADER AI - {res['decision']}", "",
+        f"KENAN TRADER AI - [UNIFIED {res['decision']}]", "",
         f"Symbol: {res['market']}", f"Direction: {side.upper()}",
         f"Entry Zone: {_n(min(zs), digits)} - {_n(max(zs), digits)}",
-        f"Stop Loss: {_n(m['sl'], digits)}",
+        f"Reference (analysis level): {_n(m['entry'], digits)}",
+        f"Hard Stop Loss: {_n(m['sl'], digits)} (behind the liquidity extreme)",
+        f"Zone invalidation: a full M15 candle closes beyond {_n(ee, digits)} (cancels the setup; this is not the hard stop)",
         f"Take Profit 1: {_n(m.get('tp1'), digits)} (1R: then move the stop to break-even by hand)",
-        f"Take Profit 2: {_n(m['tp2'], digits)}", "",
+        f"Take Profit 2: {_n(m['tp2'], digits)} (next H1 liquidity)", "",
         "SMC Prime (structure & direction): CONFIRMED",
         "ICT Session Scalper (liquidity & timing): CONFIRMED",
         f"Order Flow Pulse (momentum): {pulse_note(votes)}", "",
@@ -389,6 +438,27 @@ def format_alert(res, digits=2, now_ts=None):
         "Status: VALID TRADE SIGNAL", "Signal only: place the trade yourself in MT5. No win rate is guaranteed."])
 
 
+_TRACE = {}
+
+
+def trace(market, res):
+    """One debug line per market when its decision picture changes: timeframes, mandatory conditions, Fibonacci leg, modules, score, missing."""
+    try:
+        import logging
+        m = res.get("main") or {}
+        tr, c, p = m.get("trends") or {}, m.get("checks") or {}, m.get("parts") or {}
+        row = (f"UNIFIED {market}: H4={tr.get('h4', '-')} H1={tr.get('h1', '-')} M15={tr.get('m15', '-')} sweep={bool(c.get('liquidity'))} "
+               f"choch_bos={bool(c.get('bos_mss'))} displacement={(p.get('displacement') or 0) > 0} zone={bool(c.get('fvg_ob'))} "
+               f"retest={bool(c.get('retest'))} confirm={bool(c.get('confirm'))} fib_leg={tr.get('fib_leg', '-')} modules={res.get('modules')} "
+               f"score={res.get('score')} decision={res.get('decision')} missing={'; '.join(res.get('reasons') or [])[:300]}")
+        key = row.split(" score=")[0] + res.get("decision", "")
+        if _TRACE.get(market) != key:
+            _TRACE[market] = key
+            logging.getLogger("ict_alerts").info(row)
+    except Exception:                                              # noqa: BLE001
+        pass
+
+
 def run_market(market, now_ts, digits=2, fresh=True, gate=None):
     """Called after every scan of a market. Returns an alert dict ONCE per main signal when the decision is CONFIRMED, else None.
     fresh=False (the data feed is lagging) never confirms. The decision is stored for the board. Never raises."""
@@ -396,6 +466,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
     try:
         d = _load()
         res = decide(market, now_ts, d)
+        trace(market, res)
         d.setdefault("decision", {})[market] = {k: res[k] for k in ("decision", "score", "modules", "reasons", "side")} | {"ts": int(now_ts)}
         alert = None
         try:                                                       # shadow score (directive weights): logged only, never decides
@@ -429,7 +500,8 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 lifecycle.move(d["life"], res["id"], "CONFIRMED", now_ts)
                 d["active"][res["id"]] = {"market": market, "side": res["side"], "ts": int(now_ts),
                                           "expires": int(now_ts + valid_minutes() * 60), "early_exit": m.get("early_exit"),
-                                          "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"]}
+                                          "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
+                                          "invalidation": m.get("invalidation"), "entry": m["entry"], "tp1": m.get("tp1"), "tp2": m["tp2"]}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else ""), "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
         if alert is None and res.get("setup") and res["main"] and res["decision"] == "WAIT" and fresh:
@@ -533,7 +605,7 @@ def check_active(market, last_m15, now_ts):
                 a["status"] = "CANCELLED"
                 lifecycle.move(d["life"], sid, "INVALIDATED", now_ts, why)
                 d["cooldown"][market] = int(now_ts)
-                out.append(("CANCELLED", f"KENAN TRADER AI - SIGNAL CANCELLED\n{market} {a['side'].upper()}: {why}.\n"
+                out.append(("CANCELLED", f"KENAN TRADER AI - [SETUP INVALIDATED]\n{market} {a['side'].upper()}\nReason: {why}.\n"
                                          "If you entered, manage or close it yourself. Signal only."))
             elif now_ts >= a["expires"]:
                 a["status"] = "EXPIRED"
@@ -544,7 +616,19 @@ def check_active(market, last_m15, now_ts):
                     and lifecycle.move(d["life"], sid, "WARNING", now_ts, res["reasons"][0]):
                 out.append(("WARNING", f"KENAN TRADER AI - SIGNAL WARNING\n{market} {a['side'].upper()}: {res['reasons'][0]}.\n"
                                        "The confirmation no longer holds in full. Manage it yourself. Signal only."))
-        if out:
+        main = d["main"].get(market)                               # a PENDING setup (not confirmed yet) is invalidated the same way
+        if main and last_m15 is not None and main.get("early_exit") is not None and main["id"] not in d.setdefault("invalid", {}):
+            c, ee = last_m15["close"], main["early_exit"]
+            if (main["side"] == "buy" and c < ee) or (main["side"] == "sell" and c > ee):
+                why = f"a full M15 candle closed at {c:g}, beyond the invalidation level {ee:g} before the confirmation"
+                d["invalid"][main["id"]] = why
+                lifecycle.move(d["life"], main["id"], "INVALIDATED", now_ts, why)
+                d["cooldown"][market] = int(now_ts)
+                told = main["id"] in d.get("setup_sent", {}) and not any(a.get("main_id") == main["id"] for a in d["active"].values())
+                if told:
+                    out.append(("INVALIDATED", f"KENAN TRADER AI - [SETUP INVALIDATED]\n{market} {main['side'].upper()}\nReason: {why}.\n"
+                                               "The earlier waiting alert is cancelled. Do not enter. Signal only."))
+        if out or main:
             _save(d)
     except Exception:                                              # noqa: BLE001
         pass

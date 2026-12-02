@@ -1572,7 +1572,7 @@ def run():
                             c15 = selective.closed_only(get_candles(INSTRUMENTS[name], "15m"), 900, now_ts)
                             last15 = dict(c15[-1], close=c15[-1]["close"] + offsets.get(name, 0.0)) if c15 else None
                             for st_, txt_ in unified_engine.check_active(mkt, last15, now_ts):
-                                notify(txt_, alert=(st_ in ("CANCELLED", "WARNING")))
+                                notify(txt_, alert=(st_ in ("CANCELLED", "WARNING", "INVALIDATED")))
                         except Exception as e:                       # noqa: BLE001
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,

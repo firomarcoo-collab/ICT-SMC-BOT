@@ -171,7 +171,7 @@ def test_unified_waits_while_the_analysis_says_no_and_confirms_once_it_says_yes(
     assert "Professional Trade Analysis" in ue._load()["decision"]["XAUUSD"]["reasons"][0]
     assert ue._load()["sent"] == {}                                                   # nothing was marked as sent: it is re-checked next scan
     first = ue.run_market("XAUUSD", NOWU + 60, gate=lambda r: (True, "PROFESSIONAL TRADE ANALYSIS\nConfidence Score: 88/100", ""))
-    assert first and "PROFESSIONAL TRADE ANALYSIS" in first["text"] and first["text"].startswith("KENAN TRADER AI - CONFIRMED BUY")
+    assert first and "PROFESSIONAL TRADE ANALYSIS" in first["text"] and first["text"].startswith("KENAN TRADER AI - [UNIFIED CONFIRMED BUY]")
     assert ue.run_market("XAUUSD", NOWU + 120, gate=lambda r: (True, "x", "")) is None  # one signal per opportunity, even after a restart
 
 

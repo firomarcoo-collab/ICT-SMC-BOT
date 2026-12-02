@@ -191,3 +191,6 @@ Suite 411 passed. Not measured on live results; expect fewer signals. Verify wit
 - ICT concept features added as SHADOW (tests 648 passed): daily bias, FVG fill % / strength, OB freshness / strength, breaker, FVG+OB overlap, sweep quality, logged to concepts_shadow.jsonl. Correction to the earlier analysis: breaker zones already existed in structure.py (not traded). Not done: candle patterns and FVG "types" (source unreadable), before/after backtest of the concepts, any effect on the unified score. Backup tag backup-before-ict-concepts-2dec exists locally (push 403).
 
 - Promotion step 1 (tests 655 passed; the user asked for "promote" without picking an option, the safest reading was taken): strategy analysis alerts (not entry), outcome tracking for shadow setups, concept line in the unified alert and board. Confirmation rules/score unchanged. No outcome data yet: nothing is proven.
+
+## Unified Signal Confirmation (done)
+H4/H1/M15 agreement, Fibonacci leg-direction hard block, pending-setup invalidation, new alert labels, decision trace log, 12 scenario tests (669 tests pass). Not measured live. Backup tag `backup-before-unified-confirm-2dec` is local only (push returns 403).
