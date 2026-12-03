@@ -711,3 +711,6 @@ The bot has no order-execution code at all (no MT5 order calls, no pending order
 - **Net R:R**: the reward to TP2 minus the spread over the risk plus the spread must be at least `MIN_NET_RR` (default 2).
 - **MAIN CHAIN SIGNAL** is now `[MARKET ANALYSIS] MAIN CHAIN ANALYSIS - NOT an entry` (light, no entry tone): only `[UNIFIED CONFIRMED BUY/SELL]` is actionable.
 - Tests: `test_strict_validation.py` (includes the XAUUSD example: 627 s vs 420 s, score 75, no sweep = rejected).
+
+## Gold watch (closer monitoring, analysis only)
+`unified_engine.gold_watch()` sends a `[MARKET ANALYSIS] XAUUSD WATCH` notification with tone every `GOLD_WATCH_MIN` minutes (default 15) and immediately (at most every 5 min) when the picture changes, inside `GOLD_WATCH_HOURS` (UTC, default `7-20`). It shows direction (H4/H1), strategy opinions, score, what is missing, and, when a setup is live, the zone to watch, hard SL, invalidation, TP1 and TP2 as analysis levels. Never an entry: only `[UNIFIED CONFIRMED BUY/SELL]` is. Switches: `GOLD_WATCH=0`, `GOLD_WATCH_MARKETS` (default `XAUUSD`, e.g. `XAUUSD,BTCUSD`).

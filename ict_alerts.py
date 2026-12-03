@@ -1584,6 +1584,10 @@ def run():
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,
                                                         gate=analysis_gate(name, now_ts, offsets) if trade_analysis.enabled() else None)
+                        gw = unified_engine.gold_watch(mkt, now_ts) if not lagging else None
+                        if gw:                                       # closer gold watch: analysis with tone and notification, never an entry
+                            print(f"[{stamp} unified] {mkt}: WATCH update", flush=True)
+                            notify(gw, alert=True)
                         if uni and uni.get("kind") == "CONFLICT":    # notice with tone and notification; no tracking, no signal count, never an entry
                             print(f"[{stamp} unified] {mkt}: STRATEGY CONFLICT (no trade)", flush=True)
                             notify(uni["text"], alert=True)

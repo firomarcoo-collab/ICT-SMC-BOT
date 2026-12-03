@@ -80,3 +80,25 @@ def test_selective_requires_a_liquidity_sweep_for_every_entry(monkeypatch):
 
 def test_selective_default_freshness_is_the_strict_rule():
     assert sl.confirm_max_age_bars() == 0
+
+
+def test_gold_watch_sends_on_change_and_on_interval_inside_hours(monkeypatch):
+    from datetime import datetime, timezone
+    t0 = int(datetime(2026, 12, 3, 14, 0, tzinfo=timezone.utc).timestamp())
+    first = ue.gold_watch("XAUUSD", t0)
+    assert first and "[MARKET ANALYSIS] XAUUSD WATCH" in first and "not an entry" in first
+    assert ue.gold_watch("XAUUSD", t0 + 120) is None                  # nothing changed, not due
+    assert ue.gold_watch("XAUUSD", t0 + 16 * 60)                      # interval reached
+    assert ue.gold_watch("EURUSD", t0 + 16 * 60) is None              # only the watched market
+    night = int(datetime(2026, 12, 3, 23, 0, tzinfo=timezone.utc).timestamp())
+    assert ue.gold_watch("XAUUSD", night) is None                     # outside the watch hours
+    monkeypatch.setenv("GOLD_WATCH", "0")
+    assert ue.gold_watch("XAUUSD", t0 + 3600) is None
+
+
+def test_gold_watch_shows_zone_and_levels_as_analysis(monkeypatch):
+    from datetime import datetime, timezone
+    t0 = int(datetime(2026, 12, 3, 14, 0, tzinfo=timezone.utc).timestamp())
+    vote_all(at=t0 - 120, bar=t0 - 1200); main(setup=dict(GOOD, bar_time=t0 - 1800), at=t0 - 100)
+    txt = ue.gold_watch("XAUUSD", t0)
+    assert txt and "zone to watch" in txt and "hard SL" in txt and "TP2" in txt and "not an entry" in txt

@@ -553,6 +553,50 @@ def module_conflict(market, ev, h1_trend, now_ts):
         return ""
 
 
+def gold_watch(market, now_ts, d=None):
+    """Closer watch on chosen markets (default XAUUSD): a [MARKET ANALYSIS] status text when the picture changed (at most every 5 min) or every
+    GOLD_WATCH_MIN minutes (default 15) inside GOLD_WATCH_HOURS (UTC, default 7-20). None when nothing is due. Analysis only, never an entry."""
+    try:
+        market = _canon(market)
+        if os.environ.get("GOLD_WATCH", "1") == "0" or market not in {_canon(x) for x in (os.environ.get("GOLD_WATCH_MARKETS") or "XAUUSD").split(",")}:
+            return None
+        lo, hi = (os.environ.get("GOLD_WATCH_HOURS") or "7-20").split("-")
+        hour = datetime.fromtimestamp(now_ts, timezone.utc).hour
+        if not (int(lo) <= hour < int(hi)):
+            return None
+        every = int(float(os.environ.get("GOLD_WATCH_MIN") or 15) * 60)
+        d = d or _load()
+        res = decide(market, now_ts, d)
+        key = f"{res['direction']}|{res['decision']}|{'|'.join(res.get('reasons') or [])[:200]}"
+        w = d.setdefault("gold_watch", {}).get(market) or {}
+        changed = w.get("key") != key and now_ts - w.get("ts", 0) >= 300
+        if not (changed or now_ts - w.get("ts", 0) >= every):
+            return None
+        d["gold_watch"][market] = {"ts": int(now_ts), "key": key}
+        _save(d)
+        _p = lambda v: "-" if v is None else f"{v:.2f}"
+        mods = res.get("modules") or {}
+        lines = [f"KENAN TRADER AI - [MARKET ANALYSIS] {market} WATCH (not an entry instruction)",
+                 f"Market direction: {res['direction']} | H4 {res.get('h4') or '-'} | H1 {res.get('h1') or '-'}",
+                 "Strategies: " + (", ".join(f"{k} {v}" for k, v in mods.items()) or "no live opinion"),
+                 f"Decision: {res['decision']} | score {res.get('score')}/{min_score():g}"]
+        if res.get("disagree"):
+            lines.append("Disagree with the direction: " + ", ".join(res["disagree"]))
+        m = res.get("main")
+        if m and m["id"] not in (d.get("invalid") or {}):                  # where to look: levels of the live setup, analysis only
+            z = (m.get("setup") or {}).get("zone")
+            lines.append(f"Setup watched: {m['side'].upper()} | zone to watch: " + (f"{_p(z[0])} - {_p(z[1])}" if isinstance(z, (list, tuple)) and len(z) == 2
+                                                                                else f"around {_p(m['entry'])}"))
+            lines.append(f"Levels (analysis, not an entry): hard SL {_p(m['sl'])} | invalidation (M15 close beyond) {_p(m.get('early_exit'))} | "
+                         f"TP1 {_p(m.get('tp1'))} | TP2 {_p(m['tp2'])}")
+        if not res["decision"].startswith("CONFIRMED"):
+            lines.append("Missing / blocking: " + ("; ".join((res.get("reasons") or ["nothing recorded"])[:3])))
+        lines.append("Only [UNIFIED CONFIRMED BUY/SELL] is an entry.")
+        return "\n".join(lines)
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
 def bump(name, n=1):
     """Dry-run counter kept in the state file (validation_report.py reads it). Never raises."""
     try:
