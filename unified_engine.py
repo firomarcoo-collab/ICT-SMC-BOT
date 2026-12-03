@@ -481,6 +481,36 @@ def decide(market, now_ts=None, d=None):
     return out
 
 
+def module_conflict(market, ev, h1_trend, now_ts):
+    """Reason text when a module SIGNAL goes against the central direction (H4/H1 bias, or the H1 trend when there is no main chain) or against
+    another live module vote on the same market; '' when it is consistent. Used to downgrade that alert to light information (never deleted)."""
+    try:
+        market = _canon(market)
+        if ev.get("event") != "SIGNAL":
+            return ""
+        side = SIDE.get(ev.get("direction"))
+        if not side:
+            return ""
+        d = _load()
+        votes, main = _live(d, market, int(now_ts))
+        live = {k: v for k, v in votes.items() if v.get("side")}
+        bias, h4, h1 = bias_state(main, live)
+        if h1_trend in ("up", "down") and bias == "NEUTRAL":
+            bias = "BULLISH" if h1_trend == "up" else "BEARISH"
+        key = KEY.get(ev.get("name"))
+        why = []
+        if bias == "BULLISH" and side == "sell" or bias == "BEARISH" and side == "buy":
+            why.append(f"countertrend: the market direction is {bias} (H4 {h4 or '-'} / H1 {h1 or h1_trend or '-'})")
+        if bias == "CONFLICTED":
+            why.append("H4 and H1 disagree: no authorised direction")
+        other = sorted(LABEL[k] + " " + v["side"].upper() for k, v in live.items() if k != key and v["side"] != side)
+        if other:
+            why.append("opposite to " + ", ".join(other))
+        return "; ".join(why)
+    except Exception:                                              # noqa: BLE001
+        return ""
+
+
 def decision_log_file():
     return os.environ.get("UNIFIED_LOG_FILE", "unified_decisions.jsonl")
 

@@ -697,3 +697,6 @@ Only the unified `[UNIFIED CONFIRMED BUY]` / `[UNIFIED CONFIRMED SELL]` alert is
 - One active confirmed signal per market: while it lives, any other setup (the opposite side above all) is blocked. A reversal needs the old signal cancelled (M15 close beyond its invalidation), the cooldown, and a full new confirmation.
 - Message classes: `[UNIFIED CONFIRMED BUY/SELL]` (actionable, includes H4/H1/M15 lines, zone, hard SL, TP1, TP2, RR, score, time), `[MARKET ANALYSIS]`, `[WAITING FOR CONFIRMATION]`, `[STRATEGY CONFLICT] [NO TRADE]` (with notification and tone, once per disagreement per 3 h), `[SETUP INVALIDATED]`.
 - Central decision log: `unified_decisions.jsonl` (one JSON line per market when the picture changes; override with `UNIFIED_LOG_FILE`). Tests: `test_master_direction.py`.
+
+## Module alerts against the direction (light information)
+A module SIGNAL (SMC Prime, Order Flow Pulse, ICT Session Scalper) that goes against the central H4/H1 direction, or against another live module on the same market, is not deleted: it is delivered as light information (`[MARKET ANALYSIS] COUNTERTREND - NOT an entry`, low priority, no vibration or entry sound). `unified_engine.module_conflict()` decides; consistent alerts keep their normal tone.

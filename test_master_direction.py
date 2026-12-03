@@ -100,3 +100,17 @@ def test_central_decision_log_explains_the_decision(tmp_path):
     run(buy(m15="down")); ue.run_market("XAUUSD", NOW)
     rows = [json.loads(x) for x in open(ue.decision_log_file())]
     assert rows and rows[-1]["market"] == "XAUUSD" and rows[-1]["m15"] == "down" and rows[-1]["reasons"] and "direction" in rows[-1]
+
+
+def test_module_alert_against_the_direction_is_downgraded_not_deleted():
+    vote_all(); main(setup=buy())                                   # H4/H1 up, SMC / Scalper / Pulse all BUY
+    pulse_sell = ev(PULSE, "short")
+    why = ue.module_conflict("XAUUSD", pulse_sell, "up", NOW)
+    assert "countertrend" in why and "opposite to" in why
+    assert ue.module_conflict("XAUUSD", ev(PULSE, "long"), "up", NOW) == ""          # a consistent alert stays a normal alert
+    assert ue.module_conflict("XAUUSD", dict(pulse_sell, event="INVALIDATED"), "up", NOW) == ""
+
+
+def test_module_conflict_without_a_main_chain_uses_the_h1_trend():
+    assert "countertrend" in ue.module_conflict("EURUSD", ev(PULSE, "short"), "up", NOW)
+    assert ue.module_conflict("EURUSD", ev(PULSE, "short"), None, NOW) == ""         # unknown trend is not a conflict

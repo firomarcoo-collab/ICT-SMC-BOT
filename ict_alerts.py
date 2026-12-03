@@ -700,7 +700,13 @@ def track_setups(market, name, data, now_ts, cfg, calendar, lang, store=None, re
                             log.warning("conflict check failed for %s: %s", market, e)
                     if telegram_alerts.is_signal_class(cls) and unified_engine.enabled():
                         text += "\nModule alert. The final CONFIRMED BUY / SELL comes only from the unified engine."
-                    alert_classes.deliver(cls, text, sid, quiet=unified_engine.quiet_modules())
+                    light = ""
+                    if ev and ev.get("event") == "SIGNAL" and unified_engine.enabled():      # countertrend / opposed module: light information
+                        light = unified_engine.module_conflict(market, ev, h1_trend(data, now_ts), now_ts)
+                        if light:
+                            text = "[MARKET ANALYSIS] COUNTERTREND - NOT an entry. " + light + "\n\n" + text
+                            print(f"[{market}] module alert downgraded to information: {light}", flush=True)
+                    alert_classes.deliver(cls, text, sid, quiet=unified_engine.quiet_modules() or bool(light))
         except Exception as e:                                       # noqa: BLE001
             log.warning("session alerts failed for %s: %s", market, e)
     for o in kept:
