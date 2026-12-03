@@ -27,7 +27,7 @@ MAIN_TTL = 6 * 3600
 VALID_MIN_DEFAULT = 90                                            # minutes a confirmed signal stays valid for NEW entries
 TF_SEC = {"smc": 900, "scalper": 300, "pulse": 300, "main": 900}   # candle length behind each vote (all must be CLOSED)
 PULSE_FRESH = 1800                                               # a Pulse older than 30 min earns no 'fresh' check
-MIN_SCORE = 85                                                     # SIGNAL threshold (was 80, raised on the user's decision); UNIFIED_MIN overrides
+MIN_SCORE = 80                                                     # SIGNAL threshold (back to 80 on the user's decision of 3 Dec; was 85); UNIFIED_MIN overrides
 SETUP_MIN = 70                                                     # 70 .. below the threshold = SETUP: watch only, nothing is sent
 COOLDOWN_MIN = 60                                                  # minutes a market rests after INVALIDATED / LOSS / TP_HIT
 
@@ -37,6 +37,36 @@ def min_score():
         return float(os.environ.get("UNIFIED_MIN") or MIN_SCORE)
     except ValueError:
         return float(MIN_SCORE)
+
+
+def fresh_limit():
+    """Seconds after the closing of the M15 confirmation candle during which a NEW confirmation may still be issued (0 = check off)."""
+    try:
+        return int(float(os.environ.get("CONFIRM_FRESH_S") or 420))
+    except ValueError:
+        return 420
+
+
+def min_net_rr():
+    try:
+        return float(os.environ.get("MIN_NET_RR") or 2.0)
+    except ValueError:
+        return 2.0
+
+
+def net_rr_problem(main):
+    """'' when the reward to TP2 is at least MIN_NET_RR times the risk AFTER the spread (spread is paid at entry and again at the stop);
+    else the reason. Unknown spread counts as 0 and is said so by the caller's report, not invented."""
+    try:
+        risk = abs(main["entry"] - main["sl"])
+        reward = abs(main["tp2"] - main["entry"])
+        spread = float((main.get("setup") or {}).get("spread") or 0.0)
+        if risk <= 0:
+            return "invalid stop distance"
+        net = (reward - spread) / (risk + spread)
+        return "" if net >= min_net_rr() else f"net reward/risk to TP2 is 1:{net:.1f} after the spread (needs 1:{min_net_rr():g})"
+    except (KeyError, TypeError, ValueError):
+        return "stop / target levels are missing"
 
 
 def cooldown_sec():
@@ -320,6 +350,18 @@ def _decide(market, now_ts=None, d=None):
     if main["id"] in (d.get("invalid") or {}):                     # an invalidated setup is cancelled: its old confirmation can never come back
         out["reasons"].append("setup invalidated: " + str(d["invalid"][main["id"]]))
         out["invalidated"] = True
+        return out
+    lim = fresh_limit()
+    if lim and main["id"] not in d["sent"] and main.get("bar_time") is not None:
+        age = now_ts - (_bar_ts(main["bar_time"]) + TF_SEC["main"])
+        if age > lim:                                              # an expired confirmation is never issued as a new entry
+            out["reasons"].append(f"confirmation expired: the M15 confirmation candle closed {age}s ago (limit {lim}s); "
+                                  "a new valid setup and confirmation are required")
+            out["expired"] = True
+            return out
+    bad_rr = net_rr_problem(main)
+    if bad_rr:
+        out["reasons"].append(bad_rr)
         return out
     conflicts = structural_conflicts(main)
     if conflicts:                                                  # never compensated by points or a waiver

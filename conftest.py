@@ -15,6 +15,8 @@ def isolated_defaults(monkeypatch, tmp_path):
     monkeypatch.setenv("CONCEPTS_SHADOW_FILE", str(tmp_path / "concepts_shadow.jsonl"))
     monkeypatch.setenv("STRATEGY_OUTCOMES_FILE", str(tmp_path / "strategy_outcomes.jsonl"))
     monkeypatch.setenv("UNIFIED_LOG_FILE", str(tmp_path / "unified_decisions.jsonl"))
+    monkeypatch.setenv("CONFIRM_FRESH_S", "0")      # older tests use fixed old candle times; the freshness tests switch it on
+    monkeypatch.setenv("REQUIRE_SWEEP", "0")        # older detector tests have no sweep in their data; the strict tests switch it on
     monkeypatch.setenv("JOURNAL_FILE", str(tmp_path / "journal.csv"))
     monkeypatch.setenv("SHADOW_FILE", str(tmp_path / "shadow_scores.jsonl"))
     monkeypatch.setenv("KENAN_V2", "0")             # the older tests pin the pre-v2 defaults; the v2 tests set KENAN_V2=1 themselves

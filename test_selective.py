@@ -558,7 +558,8 @@ if __name__ == "__main__":
 
 
 # ---- Phase: a late scan no longer kills a valid setup -------------------------------------------------------------------------------------
-def test_late_scan_still_signals_when_price_is_in_the_zone():
+def test_late_scan_still_signals_when_price_is_in_the_zone(monkeypatch):
+    monkeypatch.setenv("CONFIRM_MAX_AGE_BARS", "1")                        # opt-in: the default is the strict 420 s rule
     res = sl.evaluate("X", scenario(), NOW + 200, CFG, spread=.2)          # candle closed 220 s ago, limit 180 s
     assert res["action"] == "BUY" and res["setup"]["late_confirmation_s"] == 220
 

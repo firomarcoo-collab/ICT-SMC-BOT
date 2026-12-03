@@ -563,10 +563,10 @@ def m1_m3_agree(m1, side):
 
 
 def confirm_max_age_bars():
-    """How many entry-timeframe bars old the confirmation candle may be when the scan was late. Default 1: a newer candle closes every bar, so
-    anything older would mean the feed is missing candles. 0 = the strict old rule (max_signal_age seconds)."""
+    """How many entry-timeframe bars old the confirmation candle may be when the scan was late. Default 0 (the strict max_signal_age rule, 420 s):
+    an old confirmation is never issued as a new entry. Set 1 to allow one late bar again."""
     try:
-        return max(0, int(float(os.environ.get("CONFIRM_MAX_AGE_BARS") or 1)))
+        return max(0, int(float(os.environ.get("CONFIRM_MAX_AGE_BARS") or 0)))
     except ValueError:
         return 1
 
@@ -938,8 +938,8 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
         if not seq_ok:
             res["reasons"].append("no complete sequence: liquidity sweep -> MSS with displacement -> retest of a fresh FVG/OB")
             return res
-    if cfg.require_sweep and not checks["liquidity"]:
-        res["reasons"].append("no valid liquidity sweep: this profile only enters after a sweep")
+    if (cfg.require_sweep or os.environ.get("REQUIRE_SWEEP", "1") != "0") and not checks["liquidity"]:
+        res["reasons"].append("no valid liquidity sweep: every entry needs one (no score replaces it)")
         return res
 
     fib_ok, fib_text = (fib_check(m15, side, last["close"], cfg.golden_lo, cfg.golden_hi) if cfg.require_fib

@@ -1601,9 +1601,9 @@ def run():
                     if alert and uni_mode and os.environ.get("MAIN_ALERT", "1") == "1":
                         # the main SELECTIVE signal keeps its own notification and tone (it passed score >= 80 and R:R >= 1:2 by itself);
                         # the stricter CONFIRMED BUY / SELL of the unified engine comes on top of it
-                        hour_signals += 1
-                        notify("MAIN CHAIN SIGNAL (the unified engine may confirm it later with the three modules)\n" + alert["text"], entry=True,
-                               side=alert["setup"]["side"], decision_id=alert.get("decision_id"), tg_text=alert.get("telegram"))
+                        notify("[MARKET ANALYSIS] MAIN CHAIN ANALYSIS - NOT an entry. Wait for [UNIFIED CONFIRMED BUY/SELL] "
+                               "(the unified engine confirms it with the three modules).\n" + alert["text"], entry=False, alert=False,
+                               side=alert["setup"]["side"], tg_text=alert.get("telegram"))
                         save_for_review(alert["text"])
                         if track:
                             track.add(name, "5m", "selective", alert["setup"], alert["bar_time"],

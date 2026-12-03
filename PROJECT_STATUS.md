@@ -200,3 +200,6 @@ Central direction state, one-active-signal-per-market block (incl. opposite sign
 
 ## Dry-run validation tooling (done, live run pending)
 `validation_report.py` + counters (`duplicates_blocked`, `module_alerts_downgraded`) + `main_id` in the decision log. The live run itself needs the phone: the cloud sandbox has no market feed.
+
+## Strict signal validation (done)
+Sweep mandatory everywhere, strict 420 s freshness (late-scan window opt-in), unified threshold 80, net R:R >= 2 after spread, MAIN CHAIN SIGNAL downgraded to analysis. 695 tests pass. Local backup tag `backup-before-strict-validation-3dec` (tag push is blocked here). Effect on signal frequency not measured: expect fewer confirmations.

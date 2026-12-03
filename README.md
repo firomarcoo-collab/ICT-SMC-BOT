@@ -703,3 +703,11 @@ A module SIGNAL (SMC Prime, Order Flow Pulse, ICT Session Scalper) that goes aga
 
 ## Dry-run validation (signals only)
 The bot has no order-execution code at all (no MT5 order calls, no pending orders). To validate on live data, run `python ict_alerts.py` for a few hours, then `python validation_report.py 24` (hours back). It prints counts: analyzed / rejected setups, conflicts, confirmed BUY / SELL, duplicate confirmations blocked, module alerts downgraded, errors in `bot_debug.log`, and the main reasons for no entry. Counts of a short test say nothing about accuracy or profit.
+
+## Strict signal validation (3 Dec)
+- **Liquidity sweep is mandatory** for every main-chain entry in every profile (`REQUIRE_SWEEP=0` switches it off); the unified engine also treats it as a mandatory condition no score replaces.
+- **Freshness**: the confirmation candle may be at most 420 s old (`max_signal_age`). `CONFIRM_MAX_AGE_BARS` default is now 0 (the late-scan window of 1 bar is opt-in). The unified engine also refuses a NEW confirmation whose M15 confirmation candle closed more than `CONFIRM_FRESH_S` (default 420) seconds ago: an expired setup is never issued as a new entry; it needs a new valid setup. Already-sent confirmations are not re-issued.
+- **Quality threshold 80** (`UNIFIED_MIN`; was 85). Mandatory conditions are never compensated.
+- **Net R:R**: the reward to TP2 minus the spread over the risk plus the spread must be at least `MIN_NET_RR` (default 2).
+- **MAIN CHAIN SIGNAL** is now `[MARKET ANALYSIS] MAIN CHAIN ANALYSIS - NOT an entry` (light, no entry tone): only `[UNIFIED CONFIRMED BUY/SELL]` is actionable.
+- Tests: `test_strict_validation.py` (includes the XAUUSD example: 627 s vs 420 s, score 75, no sweep = rejected).
