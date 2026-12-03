@@ -706,6 +706,7 @@ def track_setups(market, name, data, now_ts, cfg, calendar, lang, store=None, re
                         if light:
                             text = "[MARKET ANALYSIS] COUNTERTREND - NOT an entry. " + light + "\n\n" + text
                             print(f"[{market}] module alert downgraded to information: {light}", flush=True)
+                            unified_engine.bump("module_alerts_downgraded")
                     alert_classes.deliver(cls, text, sid, quiet=unified_engine.quiet_modules() or bool(light))
         except Exception as e:                                       # noqa: BLE001
             log.warning("session alerts failed for %s: %s", market, e)

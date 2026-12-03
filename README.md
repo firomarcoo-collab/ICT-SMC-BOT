@@ -700,3 +700,6 @@ Only the unified `[UNIFIED CONFIRMED BUY]` / `[UNIFIED CONFIRMED SELL]` alert is
 
 ## Module alerts against the direction (light information)
 A module SIGNAL (SMC Prime, Order Flow Pulse, ICT Session Scalper) that goes against the central H4/H1 direction, or against another live module on the same market, is not deleted: it is delivered as light information (`[MARKET ANALYSIS] COUNTERTREND - NOT an entry`, low priority, no vibration or entry sound). `unified_engine.module_conflict()` decides; consistent alerts keep their normal tone.
+
+## Dry-run validation (signals only)
+The bot has no order-execution code at all (no MT5 order calls, no pending orders). To validate on live data, run `python ict_alerts.py` for a few hours, then `python validation_report.py 24` (hours back). It prints counts: analyzed / rejected setups, conflicts, confirmed BUY / SELL, duplicate confirmations blocked, module alerts downgraded, errors in `bot_debug.log`, and the main reasons for no entry. Counts of a short test say nothing about accuracy or profit.

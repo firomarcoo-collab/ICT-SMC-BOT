@@ -197,3 +197,6 @@ H4/H1/M15 agreement, Fibonacci leg-direction hard block, pending-setup invalidat
 
 ## Master Direction Engine (done)
 Central direction state, one-active-signal-per-market block (incl. opposite signals), [STRATEGY CONFLICT] notice, central decision log, confirmed alert with H4/H1/M15 lines and signal time. 682 tests pass. Not measured live; Order Flow Pulse remains a candle estimate.
+
+## Dry-run validation tooling (done, live run pending)
+`validation_report.py` + counters (`duplicates_blocked`, `module_alerts_downgraded`) + `main_id` in the decision log. The live run itself needs the phone: the cloud sandbox has no market feed.

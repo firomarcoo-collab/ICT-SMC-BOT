@@ -511,6 +511,17 @@ def module_conflict(market, ev, h1_trend, now_ts):
         return ""
 
 
+def bump(name, n=1):
+    """Dry-run counter kept in the state file (validation_report.py reads it). Never raises."""
+    try:
+        d = _load()
+        s = d.setdefault("stats", {})
+        s[name] = s.get(name, 0) + n
+        _save(d)
+    except Exception:                                              # noqa: BLE001
+        pass
+
+
 def decision_log_file():
     return os.environ.get("UNIFIED_LOG_FILE", "unified_decisions.jsonl")
 
@@ -524,7 +535,7 @@ def log_decision(market, now_ts, res):
                "m15": tr.get("m15"), "strategies": res.get("modules"), "disagree": res.get("disagree"),
                "sweep": bool(c.get("liquidity")), "choch_bos": bool(c.get("bos_mss")), "displacement": (p.get("displacement") or 0) > 0,
                "zone": bool(c.get("fvg_ob")), "retest": bool(c.get("retest")), "confirm": bool(c.get("confirm")),
-               "fib_leg": tr.get("fib_leg"), "volume_estimate": (res.get("modules") or {}).get("pulse"),
+               "main_id": m.get("id"), "fib_leg": tr.get("fib_leg"), "volume_estimate": (res.get("modules") or {}).get("pulse"),
                "score": res.get("score"), "decision": res.get("decision"), "reasons": res.get("reasons")}
         key = json.dumps({k: v for k, v in row.items() if k != "ts"}, sort_keys=True, default=str)
         if _TRACE.get("log:" + market) != key:
@@ -583,6 +594,9 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 shadow_score.log(market, now_ts, sh, res["decision"], res["score"])
         except Exception:                                          # noqa: BLE001
             pass
+        if res["decision"].startswith("CONFIRMED") and res["id"] in d["sent"]:
+            st_ = d.setdefault("stats", {})
+            st_["duplicates_blocked"] = st_.get("duplicates_blocked", 0) + 1       # the same confirmation is not sent twice
         if res["decision"].startswith("CONFIRMED") and res["id"] not in d["sent"]:
             if not fresh:
                 d["decision"][market]["decision"] = "WAIT"
