@@ -115,3 +115,12 @@ def test_intense_watch_is_only_for_the_chosen_day(monkeypatch):
     assert ue.gold_watch("XAUUSD", day + 120) is None and ue.gold_watch("XAUUSD", day + 301)   # every 5 minutes
     monkeypatch.setenv("GOLD_INTENSE_DATE", "")
     assert not ue.intense_today(day)
+
+
+def test_watch_covers_gold_nasdaq_and_dow(monkeypatch):
+    from datetime import datetime, timezone
+    day = int(datetime(2026, 12, 4, 15, 0, tzinfo=timezone.utc).timestamp())
+    for m, shown in (("XAUUSD", "XAUUSD"), ("US100", "NAS100"), ("US30", "US30"), ("BTCUSD", "BTCUSD")):
+        txt = ue.gold_watch(m, day)
+        assert txt and f"{shown} WATCH" in txt and "INTENSE WATCH today" in txt, m
+    assert ue.gold_watch("EURUSD", day) is None

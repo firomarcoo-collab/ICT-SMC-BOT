@@ -621,7 +621,7 @@ def gold_watch(market, now_ts, d=None):
     GOLD_WATCH_MIN minutes (default 15) inside GOLD_WATCH_HOURS (UTC, default 7-20). None when nothing is due. Analysis only, never an entry."""
     try:
         market = _canon(market)
-        if os.environ.get("GOLD_WATCH", "1") == "0" or market not in {_canon(x) for x in (os.environ.get("GOLD_WATCH_MARKETS") or "XAUUSD").split(",")}:
+        if os.environ.get("GOLD_WATCH", "1") == "0" or market not in {_canon(x) for x in (os.environ.get("GOLD_WATCH_MARKETS") or "XAUUSD,NAS100,US30,BTCUSD").split(",")}:
             return None
         intense = intense_today(now_ts)
         lo, hi = (os.environ.get("GOLD_WATCH_HOURS") or "7-20").split("-")
@@ -654,6 +654,13 @@ def gold_watch(market, now_ts, d=None):
                                                                                 else f"around {_p(m['entry'])}"))
             lines.append(f"Levels (analysis, not an entry): hard SL {_p(m['sl'])} | invalidation (M15 close beyond) {_p(m.get('early_exit'))} | "
                          f"TP1 {_p(m.get('tp1'))} | TP2 {_p(m['tp2'])}")
+        if m:
+            ck, trd = m.get("checks") or {}, m.get("trends") or {}
+            want = "up" if m["side"] in ("buy", "long") else "down"
+            four = [("HTF bias", trd.get("h1") == want and trd.get("h4") in (want, "range", None)), ("liquidity sweep", bool(ck.get("liquidity"))),
+                    ("body break / FVG-OB retest", bool(ck.get("bos_mss") and ck.get("fvg_ob") and ck.get("retest"))),
+                    ("closed confirmation candle", bool(ck.get("confirm")))]
+            lines.append(f"Confluence {sum(1 for _, ok in four if ok)}/4: " + ", ".join(("OK " if ok else "MISSING ") + n for n, ok in four))
         if not res["decision"].startswith("CONFIRMED"):
             lines.append("Missing / blocking: " + ("; ".join((res.get("reasons") or ["nothing recorded"])[:3])))
         lines.append("Only [UNIFIED CONFIRMED BUY/SELL] is an entry.")
