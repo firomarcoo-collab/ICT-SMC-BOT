@@ -203,3 +203,6 @@ Central direction state, one-active-signal-per-market block (incl. opposite sign
 
 ## Strict signal validation (done)
 Sweep mandatory everywhere, strict 420 s freshness (late-scan window opt-in), unified threshold 80, net R:R >= 2 after spread, MAIN CHAIN SIGNAL downgraded to analysis. 695 tests pass. Local backup tag `backup-before-strict-validation-3dec` (tag push is blocked here). Effect on signal frequency not measured: expect fewer confirmations.
+
+## Order Flow Pulse authority (done)
+Pulse = activity analysis + supporting evidence. 704 tests pass. Local backup tag `backup-before-pulse-authority-4dec` (push blocked). Effect on live behaviour not measured.

@@ -269,8 +269,10 @@ def _checks(key, v, side, now_ts):
 
 
 LEVELS = (("smc", "Level 1 - Market Structure & Direction (SMC Prime)"),
-          ("scalper", "Level 2 - Liquidity & Entry Timing (ICT Session Scalper)"),
-          ("pulse", "Level 3 - Momentum Confirmation (Order Flow Pulse, candle-based estimate)"))
+          ("scalper", "Level 2 - Liquidity & Entry Timing (ICT Session Scalper)"))
+# Order Flow Pulse is NOT a level: it is a candle-activity estimate that supports (or conflicts with) a direction decided elsewhere.
+# It never confirms, never vetoes and never sets the direction (PULSE_ROLE below).
+PULSE_ROLE = "supporting evidence only"
 
 
 def htf_strict():
@@ -331,6 +333,7 @@ def _decide(market, now_ts=None, d=None):
     mods = {k: (live[k]["side"].upper() if k in live else "WAIT") for k in WEIGHTS}
     out = {"market": market, "modules": mods, "main": main, "score": 0.0, "decision": "WAIT", "side": None, "reasons": [],
            "id": None, "levels": {}}
+    pulse_v = live.pop("pulse", None)                              # activity evidence: kept apart, it can neither confirm nor veto
     sides = {v["side"] for v in live.values()} | ({main["side"]} if main else set())
     if len(sides) > 1:                                             # direction conflict: NO TRADE whatever the score
         out["decision"] = "NO TRADE"
@@ -382,9 +385,20 @@ def _decide(market, now_ts=None, d=None):
             stop = True
     if stop:
         return out
-    score = 0.0
-    for k, v in live.items():
-        score += WEIGHTS[k] * sum(_checks(k, v, side, now_ts)) / 3
+    earned = sum(WEIGHTS[k] * sum(_checks(k, v, side, now_ts)) / 3 for k, v in live.items())
+    top = sum(WEIGHTS[k] for k in live)
+    if pulse_v is not None:                                        # supporting evidence: it adds points when it agrees, costs points when it conflicts
+        top += WEIGHTS["pulse"]
+        if pulse_v["side"] == side:
+            earned += WEIGHTS["pulse"] * sum(_checks("pulse", pulse_v, side, now_ts)) / 3
+            out["pulse"] = "SUPPORTIVE"
+        else:
+            out["pulse"] = "CONFLICTED"
+            out["reasons"].append(f"Order Flow Pulse (activity estimate) points {pulse_v['side'].upper()} against the {side.upper()} setup: "
+                                  "recorded as a conflict, it costs points but cannot cancel or create a trade")
+    else:
+        out["pulse"] = "ABSENT"                                    # no data is left out of the score, never counted as a negative
+    score = 100.0 * earned / top if top else 0.0
     out["score"] = round(score, 1)
     out["fib"] = "not required"
     if fib_required():
@@ -521,6 +535,46 @@ def decide(market, now_ts=None, d=None):
     else:
         out["direction"] = "NEUTRAL" if bias == "NEUTRAL" else "WAITING FOR CONFIRMATION"
     return out
+
+
+def pulse_context(market, ev, h1_trend, now_ts):
+    """Structure / HTF / sweep lines, status and final decision text for an Order Flow Pulse activity analysis. Analysis only."""
+    try:
+        market = _canon(market)
+        d = _load()
+        votes, main = _live(d, market, int(now_ts))
+        live = {k: v for k, v in votes.items() if v.get("side")}
+        bias, h4, h1 = bias_state(main, live)
+        if h1_trend in ("up", "down") and bias in ("NEUTRAL",):
+            bias = "BULLISH" if h1_trend == "up" else "BEARISH"
+        mom = "BULLISH" if ev.get("direction") == "long" else "BEARISH"
+        tr = (main or {}).get("trends") or {}
+        m15 = tr.get("m15")
+        struct = {"up": "BULLISH", "down": "BEARISH"}.get(m15) or {"BULLISH": "BULLISH", "BEARISH": "BEARISH"}.get(bias, "NEUTRAL")
+        if bias == "CONFLICTED":
+            htf = "CONFLICTED"
+        elif bias == "NEUTRAL":
+            htf = "UNKNOWN"
+        else:
+            htf = "ALIGNED" if bias == mom else "CONFLICTED"
+        sweep = "CONFIRMED" if ((main or {}).get("checks") or {}).get("liquidity") else "MISSING"
+        conflicted = htf == "CONFLICTED" or struct not in ("NEUTRAL", mom)
+        side = "BUY" if mom == "BULLISH" else "SELL"
+        if conflicted:
+            status = "CONFLICTED"
+            decision = f"HIGH ACTIVITY - NO {side} SIGNAL | CONFLICT - NO INDEPENDENT {side}"
+        elif sweep == "MISSING":
+            status = "NEUTRAL"
+            decision = "WAIT - MANDATORY CONDITION MISSING (liquidity sweep)"
+        elif htf == "ALIGNED" and struct == mom:
+            status = "SUPPORTIVE"
+            decision = "WAITING FOR UNIFIED CONFIRMATION"
+        else:
+            status = "NEUTRAL"
+            decision = "HIGH ACTIVITY - NO ENTRY (no structural confirmation)"
+        return {"structure": struct, "htf": htf, "sweep": sweep, "status": status, "decision": decision}
+    except Exception:                                              # noqa: BLE001
+        return None
 
 
 def module_conflict(market, ev, h1_trend, now_ts):

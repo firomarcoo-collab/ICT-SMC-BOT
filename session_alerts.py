@@ -350,7 +350,8 @@ def pulse(symbol, m5, cfg=CFG, st=None):
     ev = _plan("Order Flow Pulse (estimate)", symbol, d, entry, sl, tp1, tp2, iso,
                (f"range {strength[0]:.1f}x the 20-bar average (no volume on this feed: a range proxy)" if strength[1]
                 else f"volume {strength[0]:.1f}x the 20-bar average") + f", body {abs(c['close'] - c['open']) / (c['high'] - c['low']):.0%} of the range",
-               proxy=strength[1])
+               proxy=strength[1], rel_volume=round(strength[0], 2), body_pct=round(abs(c["close"] - c["open"]) / (c["high"] - c["low"]), 3),
+               momentum="BULLISH" if long else "BEARISH")
     out.append(ev)
     return out
 
@@ -380,11 +381,31 @@ def fib_gate(ev, m15):
     return dict(ev, fib_ok=inside, fib=text, fib_leg=leg)
 
 
+def render_pulse(ev, ctx=None):
+    """[ORDER FLOW PULSE - ACTIVITY ANALYSIS]: what the candle activity is, never a direction to trade. ctx (from unified_engine.pulse_context)
+    adds the structure / higher-timeframe / sweep lines and the status; without it the status is NEUTRAL and the decision waits."""
+    ctx = ctx or {"structure": "NEUTRAL", "htf": "UNKNOWN", "sweep": "MISSING", "status": "NEUTRAL",
+                  "decision": "WAITING FOR UNIFIED CONFIRMATION"}
+    rv = ev.get("rel_volume")
+    lines = ["[ORDER FLOW PULSE - ACTIVITY ANALYSIS]", "", f"Market: {ev['symbol']}", "Activity: HIGH",
+             f"Relative {'Range (no volume on this feed)' if ev.get('proxy') else 'Volume'}: " + (f"{rv:.1f}x" if rv else "n/a"),
+             "Candle Body: " + (f"{ev['body_pct']:.0%}" if ev.get("body_pct") is not None else "n/a"),
+             f"Momentum: {ev.get('momentum') or ('BULLISH' if ev['direction'] == 'long' else 'BEARISH')}",
+             f"Market Structure: {ctx['structure']}", f"HTF Alignment: {ctx['htf']}", f"Liquidity Sweep: {ctx['sweep']}",
+             f"Order Flow Status: {ctx['status']}", "", f"Final Decision: {ctx['decision']}", "",
+             "This module is analysis only (an estimate from candle activity, not real order flow). It cannot issue an entry instruction."]
+    if ev.get("proxy"):
+        lines.append("Note: No volume on this feed: a candle-range spike was used as the proxy.")
+    return "\n".join(lines)
+
+
 def render(ev, digits=2):
     f = lambda v: f"{v:.{digits}f}"                                                # noqa: E731
     name, kind = ev["name"], ev["event"]
     head = f"{ev['symbol']} | {ev['direction'].upper()} | {name}"
     foot = "⚠️ Signal only: place the trade yourself in MT5. No win rate is guaranteed."
+    if kind == "SIGNAL" and "Pulse" in name:
+        return render_pulse(ev)
     if kind == "SIGNAL":
         est = "\n(ESTIMATE from candle volume, not real order flow.)" if "Pulse" in name else ""
         lines = [f"🟢 [{name.upper()}] — {head}", "[MARKET ANALYSIS] [ANALYSIS ONLY] Not an entry instruction. ANALYSIS of this strategy only: not a pending order and not an entry instruction. "
@@ -483,7 +504,7 @@ def process(market, m5, m15, h1, h1_trend, digits=2, cfg=CFG):
         for ev in fn():
             ev = fib_gate(ev, m15)
             cls = CLASS.get((ev["name"], ev["event"]), "SESSION_INFO")
-            if ev["event"] == "SIGNAL":
+            if ev["event"] == "SIGNAL" and "Pulse" not in ev["name"]:            # Pulse is activity analysis: there is no trade to measure
                 session_tracker.open_signal(market, ev)
             EVENTS[f"{market}-{cls}-{ev['bar_time']}"] = ev
             out.append((cls, f"{market}-{cls}-{ev['bar_time']}", render(ev, digits)))

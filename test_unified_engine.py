@@ -30,16 +30,16 @@ def test_confirmed_example_has_full_score_and_one_id():
     vote_all(); main()
     r = ue.decide("XAUUSD", NOW)
     assert r["decision"] == "CONFIRMED BUY" and r["score"] == 100.0 and r["id"] == "XAUUSD-UNI-buy-sid1"
-    assert r["levels"] == {"smc": "CONFIRMED", "scalper": "CONFIRMED", "pulse": "CONFIRMED"}
+    assert r["levels"] == {"smc": "CONFIRMED", "scalper": "CONFIRMED"} and r["pulse"] == "SUPPORTIVE"      # Pulse is evidence, not a level
 
 
 def test_no_trade_when_the_three_strategies_disagree_whatever_the_score():
     vote_all(); main()
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 30)           # Pulse flips to SELL, everything else is perfect
     r = ue.decide("XAUUSD", NOW)
-    assert r["decision"] == "NO TRADE" and "conflict" in r["reasons"][0] and r["score"] == 0.0
+    assert r["decision"] == "WAIT" and r["pulse"] == "CONFLICTED" and r["score"] == 70.0 and "cannot cancel or create a trade" in r["reasons"][0]
     a = ue.run_market("XAUUSD", NOW)
-    assert a is None or a["kind"] == "CONFLICT"                          # a quiet information notice, never an entry
+    assert a is None or a["kind"] in ("SETUP", "CONFLICT")               # a watch / information notice, never an entry
 
 
 def test_no_trade_when_modules_disagree_even_without_the_main_chain():
@@ -86,7 +86,8 @@ def test_every_module_can_say_wait():
     vote_all(); main()
     ue.on_event("XAUUSD", ev(PULSE, event="REJECTED"), "up", NOW - 50)
     r = ue.decide("XAUUSD", NOW)
-    assert r["modules"]["pulse"] == "WAIT" and r["decision"] == "WAIT" and "rejected" in r["reasons"][0]
+    assert r["modules"]["pulse"] == "WAIT" and r["pulse"] == "ABSENT"
+    assert r["decision"] == "CONFIRMED BUY"                                  # Pulse is not mandatory: no data is left out of the score
     ue.on_event("XAUUSD", ev(SMC, event="MISSED"), "up", NOW - 40)
     assert ue.decide("XAUUSD", NOW)["modules"]["smc"] == "WAIT"
 
@@ -114,7 +115,7 @@ def test_a_main_signal_on_an_unfinished_m15_candle_is_refused():
 
 def test_old_signals_are_not_used():
     vote_all(); main()
-    assert ue.decide("XAUUSD", NOW + ue.TTL["pulse"] + 10)["decision"] == "WAIT"        # Pulse expired
+    assert ue.decide("XAUUSD", NOW + ue.TTL["pulse"] + 10)["decision"] == "CONFIRMED BUY"   # an expired Pulse is simply absent
     assert ue.decide("XAUUSD", NOW + ue.MAIN_TTL + 10)["main"] is None                  # main expired
 
 
@@ -281,7 +282,7 @@ def test_waiver_never_overrides_a_conflict_or_a_missing_mandatory_condition(monk
     fib_votes(ok=(False, False, False)); main(setup=dict(SETUP, score100=95), checks=dict(CHECKS, retest=False))
     assert ue.decide("XAUUSD", NOW)["decision"] == "WAIT"
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 10)
-    assert ue.decide("XAUUSD", NOW)["decision"] == "NO TRADE"
+    assert ue.decide("XAUUSD", NOW)["decision"] == "WAIT"
 
 
 def test_module_alerts_keep_their_tone_by_default(monkeypatch):

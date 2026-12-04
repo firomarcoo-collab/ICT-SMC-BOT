@@ -716,3 +716,9 @@ The bot has no order-execution code at all (no MT5 order calls, no pending order
 `unified_engine.gold_watch()` sends a `[MARKET ANALYSIS] XAUUSD WATCH` notification with tone every `GOLD_WATCH_MIN` minutes (default 15) and immediately (at most every 5 min) when the picture changes, inside `GOLD_WATCH_HOURS` (UTC, default `7-20`). It shows direction (H4/H1), strategy opinions, score, what is missing, and, when a setup is live, the zone to watch, hard SL, invalidation, TP1 and TP2 as analysis levels. Never an entry: only `[UNIFIED CONFIRMED BUY/SELL]` is. Switches: `GOLD_WATCH=0`, `GOLD_WATCH_MARKETS` (default `XAUUSD`, e.g. `XAUUSD,BTCUSD`).
 
 **Intense gold watch (one day):** on the date in `GOLD_INTENSE_DATE` (default `2026-12-04`, Amman date; empty = off) `gold_watch` ignores the hours window, sends every 5 minutes (any change within 1 minute), lists SMC Prime, ICT Session Scalper and Order Flow Pulse each time, and ends by itself at midnight.
+
+## Order Flow Pulse authority (activity analysis only)
+Order Flow Pulse (an estimate from candle volume / range, never real order flow) can no longer set a direction, confirm or cancel a trade.
+- Its alert is `[ORDER FLOW PULSE - ACTIVITY ANALYSIS]` (activity, relative volume, candle body, momentum, market structure, HTF alignment, liquidity sweep, status SUPPORTIVE / CONFLICTED / NEUTRAL, final decision). No entry, stop or target. Tone and notification are kept. Pulse signals are no longer tracked as trades.
+- In the unified engine it is supporting evidence (`PULSE_ROLE`): it is not a level and not mandatory; an agreeing Pulse adds points, a conflicting one costs points (recorded as CONFLICTED) but cannot cancel or create a trade; no Pulse data is left out of the score.
+- Direction comes from H4/H1 + the main chain + SMC Prime + the Scalper; mandatory sweep, 420 s freshness and the 80 threshold are unchanged. Tests: `test_pulse_authority.py` (A-E).

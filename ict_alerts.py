@@ -687,8 +687,12 @@ def track_setups(market, name, data, now_ts, cfg, calendar, lang, store=None, re
                 ev = session_alerts.EVENTS.pop(sid, None)
                 if ev:                                               # the unified engine collects every module's vote / withdrawal
                     unified_engine.on_event(market, ev, h1_trend(data, now_ts), now_ts)
+                if ev and ev.get("event") == "SIGNAL" and "Pulse" in ev.get("name", ""):
+                    ctx = unified_engine.pulse_context(market, ev, h1_trend(data, now_ts), now_ts)      # activity analysis with its context
+                    text = session_alerts.render_pulse(ev, ctx)
+                    extra += "\n" + text
                 if cls != "SESSION_INFO" and sid not in skip:
-                    if ev and ev.get("event") == "SIGNAL":           # contradictions with H1 / opposing zones are written into the alert
+                    if ev and ev.get("event") == "SIGNAL" and "Pulse" not in ev.get("name", ""):           # contradictions with H1 / opposing zones are written into the alert
                         try:
                             import conflict_check
                             import zones_report
@@ -700,8 +704,8 @@ def track_setups(market, name, data, now_ts, cfg, calendar, lang, store=None, re
                             log.warning("conflict check failed for %s: %s", market, e)
                     if telegram_alerts.is_signal_class(cls) and unified_engine.enabled():
                         text += "\nModule alert. The final CONFIRMED BUY / SELL comes only from the unified engine."
-                    light = ""
-                    if ev and ev.get("event") == "SIGNAL" and unified_engine.enabled():      # countertrend / opposed module: light information
+                    light = ""                                       # Pulse keeps its tone: its text is already an activity analysis, never an entry
+                    if cls != "PULSE_SIGNAL" and ev and ev.get("event") == "SIGNAL" and unified_engine.enabled():      # countertrend / opposed module: light information
                         light = unified_engine.module_conflict(market, ev, h1_trend(data, now_ts), now_ts)
                         if light:
                             text = "[MARKET ANALYSIS] COUNTERTREND - NOT an entry. " + light + "\n\n" + text

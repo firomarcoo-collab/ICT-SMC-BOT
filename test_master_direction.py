@@ -22,10 +22,9 @@ def test_1_smc_buy_pulse_sell_no_contradictory_actionable_signal():
     vote_all(); main(setup=buy())
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 30)
     r = ue.decide("XAUUSD", NOW)
-    assert r["decision"] == "NO TRADE" and r["direction"] == "CONFLICTED"
+    assert not r["decision"].startswith("CONFIRMED") and r["pulse"] == "CONFLICTED"          # Pulse costs points, it cannot make a trade
     a = ue.run_market("XAUUSD", NOW)
-    assert a is None or a["kind"] == "CONFLICT"
-    assert "[STRATEGY CONFLICT]" in (a or {"text": "[STRATEGY CONFLICT]"})["text"]
+    assert a is None or a["kind"] in ("SETUP", "CONFLICT")                                   # never an entry
     assert ue._load()["decision"]["XAUUSD"]["modules"]["pulse"] == "SELL"       # the disagreement is kept, not deleted
 
 def test_2_h4_h1_bullish_m15_bearish_waits():
