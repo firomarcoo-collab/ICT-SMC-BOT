@@ -83,6 +83,7 @@ def test_selective_default_freshness_is_the_strict_rule():
 
 
 def test_gold_watch_sends_on_change_and_on_interval_inside_hours(monkeypatch):
+    monkeypatch.setenv("GOLD_INTENSE_DATE", "")                          # the normal (non-intense) rules
     from datetime import datetime, timezone
     t0 = int(datetime(2026, 12, 3, 14, 0, tzinfo=timezone.utc).timestamp())
     first = ue.gold_watch("XAUUSD", t0)
@@ -102,3 +103,15 @@ def test_gold_watch_shows_zone_and_levels_as_analysis(monkeypatch):
     vote_all(at=t0 - 120, bar=t0 - 1200); main(setup=dict(GOOD, bar_time=t0 - 1800), at=t0 - 100)
     txt = ue.gold_watch("XAUUSD", t0)
     assert txt and "zone to watch" in txt and "hard SL" in txt and "TP2" in txt and "not an entry" in txt
+
+
+def test_intense_watch_is_only_for_the_chosen_day(monkeypatch):
+    from datetime import datetime, timezone
+    day = int(datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc).timestamp())          # 13:00 Amman on 4 Dec
+    night = int(datetime(2026, 12, 4, 23, 0, tzinfo=timezone.utc).timestamp())        # 02:00 on 5 Dec in Amman: the intense day is over
+    assert ue.intense_today(day) and not ue.intense_today(night)
+    first = ue.gold_watch("XAUUSD", day)
+    assert first and "INTENSE WATCH today" in first and "Order Flow Pulse" in first and "no live signal" in first
+    assert ue.gold_watch("XAUUSD", day + 120) is None and ue.gold_watch("XAUUSD", day + 301)   # every 5 minutes
+    monkeypatch.setenv("GOLD_INTENSE_DATE", "")
+    assert not ue.intense_today(day)

@@ -553,6 +553,15 @@ def module_conflict(market, ev, h1_trend, now_ts):
         return ""
 
 
+INTENSE_DEFAULT = "2026-12-04"                                      # the one day the user asked for; it ends by itself at midnight (Amman, UTC+3)
+
+
+def intense_today(now_ts):
+    """True on the intense-watch day (GOLD_INTENSE_DATE=YYYY-MM-DD overrides the default; empty = off). The date is the Amman date (UTC+3)."""
+    day = os.environ.get("GOLD_INTENSE_DATE", INTENSE_DEFAULT)
+    return bool(day) and datetime.fromtimestamp(now_ts + 3 * 3600, timezone.utc).strftime("%Y-%m-%d") == day
+
+
 def gold_watch(market, now_ts, d=None):
     """Closer watch on chosen markets (default XAUUSD): a [MARKET ANALYSIS] status text when the picture changed (at most every 5 min) or every
     GOLD_WATCH_MIN minutes (default 15) inside GOLD_WATCH_HOURS (UTC, default 7-20). None when nothing is due. Analysis only, never an entry."""
@@ -560,16 +569,17 @@ def gold_watch(market, now_ts, d=None):
         market = _canon(market)
         if os.environ.get("GOLD_WATCH", "1") == "0" or market not in {_canon(x) for x in (os.environ.get("GOLD_WATCH_MARKETS") or "XAUUSD").split(",")}:
             return None
+        intense = intense_today(now_ts)
         lo, hi = (os.environ.get("GOLD_WATCH_HOURS") or "7-20").split("-")
         hour = datetime.fromtimestamp(now_ts, timezone.utc).hour
-        if not (int(lo) <= hour < int(hi)):
+        if not intense and not (int(lo) <= hour < int(hi)):
             return None
-        every = int(float(os.environ.get("GOLD_WATCH_MIN") or 15) * 60)
+        every = 300 if intense else int(float(os.environ.get("GOLD_WATCH_MIN") or 15) * 60)
         d = d or _load()
         res = decide(market, now_ts, d)
         key = f"{res['direction']}|{res['decision']}|{'|'.join(res.get('reasons') or [])[:200]}"
         w = d.setdefault("gold_watch", {}).get(market) or {}
-        changed = w.get("key") != key and now_ts - w.get("ts", 0) >= 300
+        changed = w.get("key") != key and now_ts - w.get("ts", 0) >= (60 if intense else 300)
         if not (changed or now_ts - w.get("ts", 0) >= every):
             return None
         d["gold_watch"][market] = {"ts": int(now_ts), "key": key}
@@ -578,7 +588,8 @@ def gold_watch(market, now_ts, d=None):
         mods = res.get("modules") or {}
         lines = [f"KENAN TRADER AI - [MARKET ANALYSIS] {market} WATCH (not an entry instruction)",
                  f"Market direction: {res['direction']} | H4 {res.get('h4') or '-'} | H1 {res.get('h1') or '-'}",
-                 "Strategies: " + (", ".join(f"{k} {v}" for k, v in mods.items()) or "no live opinion"),
+                 ("INTENSE WATCH today (every 5 min, any change within 1 min)" if intense else "Watch"),
+                 "Strategies: " + ", ".join(f"{LABEL[k]} {mods.get(k) or 'no live signal'}" for k in ("smc", "scalper", "pulse")),
                  f"Decision: {res['decision']} | score {res.get('score')}/{min_score():g}"]
         if res.get("disagree"):
             lines.append("Disagree with the direction: " + ", ".join(res["disagree"]))
