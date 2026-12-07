@@ -1220,6 +1220,7 @@ def ranked_candidates(market, data, now_ts, cfgs, spread, commission_price, stat
         except Exception as e:       # a profile problem must never stop the other profiles
             log.warning("selective: %s profile check failed: %s", cfg.profile, e)
             continue
+        unified_engine.record_main_status(market, r, now_ts, cfg.profile)       # the WAIT reason is kept for the diagnostic report
         if r["action"] != "WAIT":
             passing.append((-r.get("score100", 0), i, cfg))
     passing.sort(key=lambda t: (t[0], t[1]))

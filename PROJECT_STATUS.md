@@ -209,3 +209,6 @@ Pulse = activity analysis + supporting evidence. 704 tests pass. Local backup ta
 
 ## Adaptive learning engine (done, collecting data)
 Recording, regimes, bounded factors, out-of-sample validation, versions, audit, rollback, quality bands, report. Mode OBSERVE. 724 tests pass. The journal has only a handful of closed trades: nothing can be learned or claimed until ~30 closed signals per key exist. Local backup tag `backup-before-adaptive-7dec` (push blocked).
+
+## US30 SMC vs unified disagreement (explained, diagnostics added)
+Root cause: no main-chain signal existed, so the trace printed the main chain's defaults. Intentional difference (SMC = setup zone being approached; unified = full chain). Added structured diagnostic report, stored main-chain WAIT status, honest SMC label. 735 tests pass. Local backup tag `backup-before-diagnostic-7dec`.

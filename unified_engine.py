@@ -207,7 +207,7 @@ def on_event(market, ev, h1_trend, now_ts):
         mv[key] = {"side": side, "ts": int(now_ts), "entry": ev["entry"], "sl": ev["sl"], "tp1": ev["tp1"], "tp2": ev["tp2"],
                    "rr": ev.get("rr"), "zone": ev.get("zone"), "proxy": bool(ev.get("proxy")), "h1": h1_trend,
                    "reason": ev.get("reason", ""), "bar_time": ev.get("bar_time"),
-                   "fib_ok": ev.get("fib_ok"), "fib": ev.get("fib")}
+                   "fib_ok": ev.get("fib_ok"), "fib": ev.get("fib"), "fib_leg": ev.get("fib_leg"), "factors": ev.get("factors")}
     elif kind in ("INVALIDATED", "MISSED", "REJECTED"):
         cur = mv.get(key)
         if cur and cur.get("side") not in (None, side):
@@ -217,6 +217,82 @@ def on_event(market, ev, h1_trend, now_ts):
         return False
     _save(d)
     return True
+
+
+def record_main_status(market, r, now_ts, profile=""):
+    """The latest SELECTIVE evaluation for a market, kept even when it says WAIT (action, why, which checks passed): the diagnostic report
+    needs it to say what the main chain is missing. Never raises."""
+    try:
+        d = _load()
+        d.setdefault("main_status", {})[_canon(market)] = {
+            "ts": int(now_ts), "action": r.get("action"), "reasons": list(r.get("reasons") or [])[:3], "checks": dict(r.get("checks") or {}),
+            "profile": profile, "bar_time": ((r.get("setup") or {}).get("bar_time"))}
+        _save(d)
+    except Exception:                                              # noqa: BLE001
+        pass
+
+
+CHECK_NAMES = {"liquidity": "liquidity sweep", "bos_mss": "CHoCH/MSS", "fvg_ob": "fresh FVG/OB", "retest": "zone retest",
+               "confirm": "closed M15 confirmation candle", "htf": "H1/H4 alignment", "sr": "room to the next liquidity", "cost": "spread / cost"}
+
+
+def diagnostic_report(market, now_ts=None, d=None):
+    """Structured answer to 'why is there no confirmed signal': what each strategy DETECTED, what the unified engine ACCEPTED, what it REJECTED
+    and the exact reason, each with its timeframe, candle time and data age. Pure: it only reads the stored state."""
+    market = _canon(market)
+    now_ts = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
+    d = d or _load()
+    res = _decide(market, now_ts, d)
+    votes = (d.get("votes") or {}).get(market, {})
+    rep = {"market": market, "decision": res["decision"], "detected": [], "accepted": [], "rejected": [], "reasons": res.get("reasons", []),
+           "strategies": {}, "main_chain": None}
+
+    def age(ts):
+        return None if ts is None else max(0, now_ts - int(ts))
+
+    for k, v in votes.items():
+        info = {"name": LABEL[k], "side": (v.get("side") or "WAIT").upper(), "vote_age_s": age(v.get("ts")), "candle": v.get("bar_time"),
+                "h1": v.get("h1"), "fib_leg": v.get("fib_leg"), "zone": v.get("zone"), "note": v.get("reason", "")}
+        rep["strategies"][k] = info
+        for f in (v.get("factors") or []):
+            rep["detected"].append({"by": LABEL[k], "condition": f["name"], "tf": f.get("tf", "M15"), "candle": f.get("bar"), "present": f["ok"]})
+    ms = (d.get("main_status") or {}).get(market)
+    main = res.get("main")
+    if main:
+        ck = main.get("checks") or {}
+        rep["main_chain"] = {"state": "signal", "candle": main.get("bar_time"), "trends": main.get("trends")}
+        for key, name in CHECK_NAMES.items():
+            if key in ck:
+                (rep["accepted"] if ck[key] else rep["rejected"]).append({"condition": name, "tf": "H1/H4" if key == "htf" else "M15",
+                                                                         "reason": "confirmed by the main chain" if ck[key] else "not confirmed by the main chain"})
+    elif ms:
+        rep["main_chain"] = {"state": (ms.get("action") or "WAIT").lower(), "age_s": age(ms.get("ts")), "profile": ms.get("profile"),
+                             "why": ms.get("reasons")}
+        for key, name in CHECK_NAMES.items():
+            if key in ms["checks"]:
+                (rep["accepted"] if ms["checks"][key] else rep["rejected"]).append(
+                    {"condition": name, "tf": "H1/H4" if key == "htf" else "M15",
+                     "reason": "seen by the main chain" if ms["checks"][key] else "; ".join(ms.get("reasons") or ["not confirmed"])[:140]})
+    else:
+        rep["main_chain"] = {"state": "no evaluation recorded yet", "why": ["the main SELECTIVE chain has not reported this market"]}
+    return rep
+
+
+def diagnostic_text(rep):
+    lines = [f"DIAGNOSTIC {rep['market']} -> {rep['decision']}"]
+    for k, s in rep["strategies"].items():
+        age = s["vote_age_s"]
+        lines.append(f"  {s['name']}: {s['side']}" + (f" (vote {age}s old, candle {s['candle']})" if s["side"] != "WAIT" else "") +
+                     (f" | H1 {s['h1']}" if s.get("h1") else "") + (f" | Fibonacci leg {s['fib_leg']}" if s.get("fib_leg") else ""))
+    det = [f"{x['by']}: {x['condition']} [{x['tf']}, candle {x['candle']}]" for x in rep["detected"] if x["present"]]
+    lines.append("  Detected by strategies: " + ("; ".join(det) if det else "nothing recorded"))
+    lines.append("  Accepted by the main chain: " + (", ".join(f"{x['condition']} [{x['tf']}]" for x in rep["accepted"]) or "none"))
+    lines.append("  Not confirmed: " + ("; ".join(f"{x['condition']} [{x['tf']}]" for x in rep["rejected"]) or "none recorded"))
+    mc = rep["main_chain"] or {}
+    lines.append(f"  Main chain: {mc.get('state')}" + (f" ({mc['age_s']}s ago)" if mc.get("age_s") is not None else "") +
+                 (": " + "; ".join(mc["why"]) if mc.get("why") else ""))
+    lines.append("  Why no entry: " + ("; ".join(rep["reasons"]) or "CONFIRMED"))
+    return "\n".join(lines)
 
 
 def record_main(market, setup, report, now_ts, sid, checks=None, decision_id=None):
@@ -751,6 +827,8 @@ def trace(market, res):
                f"choch_bos={bool(c.get('bos_mss'))} displacement={(p.get('displacement') or 0) > 0} zone={bool(c.get('fvg_ob'))} "
                f"retest={bool(c.get('retest'))} confirm={bool(c.get('confirm'))} fib_leg={tr.get('fib_leg', '-')} modules={res.get('modules')} "
                f"score={res.get('score')} decision={res.get('decision')} missing={'; '.join(res.get('reasons') or [])[:300]}")
+        if not m:                                                  # no main-chain signal: say so instead of printing empty conditions
+            row += " | no main-chain signal: " + diagnostic_text(diagnostic_report(market)).replace("\n", " ")
         key = row.split(" score=")[0] + res.get("decision", "")
         if _TRACE.get(market) != key:
             _TRACE[market] = key

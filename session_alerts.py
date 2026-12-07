@@ -1,6 +1,6 @@
 """Three alert-only detectors (signals only, never orders). Closed candles only; the last bar passed in has just closed.
   1. ICT Session Scalper (M5, New York 10:00-11:00 by default): liquidity sweep -> BOS -> FVG, entry at the FVG midpoint (CE).
-  2. SMC Prime (M15 + H1): needs 2+ of {liquidity sweep, CHoCH/BOS, price in an untested OB/FVG} AND the H1 trend.
+  2. SMC Prime (M15 + H1): needs 2+ of {liquidity sweep, local structure break, price in an untested OB/FVG} AND the H1 trend.
   3. Order Flow Pulse (M5, ESTIMATE from candle volume, not real order flow): volume >= 1.8 x SMA20[1] and body >= 60% of the range.
 Each detector returns dicts: name, symbol, direction, entry, sl, tp1, tp2, rr, bar_time, reason (+ event, zone...).
 Every threshold is in Config. Per market state is kept in a dict (dedup keys, pending setups); a restart forgets pending ones."""
@@ -277,7 +277,9 @@ def smc_prime(symbol, m15, h1, h1_trend, cfg=CFG, st=None, m5=None):
                 continue                                                           # already broken through
             untested = all((m15[i]["low"] > hi) if long else (m15[i]["high"] < lo) for i in range(b + 1, j)) if b + 1 < j else True
             in_zone = untested and ((c["low"] <= hi and c["close"] >= lo) if long else (c["high"] >= lo and c["close"] <= hi))
-            factors = [n for n, ok in (("liquidity sweep", bool(hit)), ("CHoCH/BOS", True), ("price in an untested OB/FVG", in_zone)) if ok]
+            LOCAL = "local structure break (not a confirmed CHoCH/MSS)"
+            detected = (("liquidity sweep", bool(hit)), (LOCAL, True), ("price in an untested OB/FVG", in_zone))
+            factors = [n for n, ok in detected if ok]
             if len(factors) < cfg.smc_min_confluence:
                 continue
             key = f"{direction}-{m15[ob_i]['time'].isoformat()}"          # one alert per order block
@@ -301,7 +303,10 @@ def smc_prime(symbol, m15, h1, h1_trend, cfg=CFG, st=None, m5=None):
                              " + ".join(factors) + f" | H1 trend {h1_trend}", zone=[lo, hi], confluence=len(factors),
                              invalidation=f"a full M15 close beyond the zone edge {lo if long else hi:g}",
                              actions={"tp1": "move the stop to break-even", "tp2": "next H1 liquidity"},
-                             pulse=pulse_recent(direction, m5, cfg) if m5 else False))
+                             pulse=pulse_recent(direction, m5, cfg) if m5 else False,
+                             factors=[{"name": n, "ok": bool(ok), "tf": "M15", "bar": (sb["time"].isoformat() if n == "liquidity sweep" else
+                                                                                       m15[b]["time"].isoformat() if n == LOCAL else c["time"].isoformat())}
+                                      for n, ok in detected]))
             return out
     return out
 
