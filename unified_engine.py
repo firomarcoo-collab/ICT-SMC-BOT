@@ -323,6 +323,30 @@ def h1_against(live, side):
     return {k for k, v in live.items() if v.get("h1") == bad}
 
 
+def _adaptive_view(market, main, live, pulse_v, side, now_ts, out):
+    """Score with the adaptive factors next to the base score. In OBSERVE mode (default) only the comparison is kept; in APPLY mode with a
+    validated active version the factors change the SCORE only (bounded), never a mandatory condition or a conflict. Never raises."""
+    try:
+        import adaptive_learning_engine as ale
+        if not ale.enabled():
+            return None
+        regime = ((main or {}).get("trends") or {}).get("regime", "UNKNOWN")
+        live_f = ale.factors_for(market, regime)
+        fx = live_f if ale.mode() == "apply" else ale.preview_factors(market, regime)
+        votes = dict(live)
+        if pulse_v is not None:
+            votes["pulse"] = pulse_v
+        earned = sum(WEIGHTS[k] * fx[k] * sum(_checks(k, v, side, now_ts)) / 3 for k, v in votes.items() if k in fx and (k != "pulse" or v["side"] == side))
+        top = sum(WEIGHTS[k] * fx[k] for k in votes if k in fx)
+        alt = round(100.0 * earned / top, 1) if top else None
+        applied = ale.mode() == "apply" and any(v != 1.0 for v in live_f.values())
+        if applied and alt is not None:
+            out["score"] = alt
+        return {"mode": ale.mode(), "regime": regime, "factors": fx, "score": alt, "applied": applied}
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
 def _decide(market, now_ts=None, d=None):
     """Pure decision from the stored state. Returns decision, score, modules, levels, reasons, main, id."""
     market = _canon(market)
@@ -400,6 +424,7 @@ def _decide(market, now_ts=None, d=None):
         out["pulse"] = "ABSENT"                                    # no data is left out of the score, never counted as a negative
     score = 100.0 * earned / top if top else 0.0
     out["score"] = round(score, 1)
+    out["adaptive"] = _adaptive_view(market, main, live, pulse_v, side, now_ts, out)
     out["fib"] = "not required"
     if fib_required():
         bad = [LABEL[k] for k, v in live.items() if v.get("fib_ok") is not True]
@@ -481,6 +506,7 @@ def format_alert(res, digits=2, now_ts=None):
         "ICT Session Scalper (liquidity & timing): CONFIRMED",
         f"Order Flow Pulse (momentum): {pulse_note(votes)}", "",
         f"Confluence Score: {res['score']:.0f}/100 (counts conditions, not a win probability)",
+        f"Quality band: {res.get('quality', '-')} | market regime: {((res.get('adaptive') or {}).get('regime')) or '-'}",
         "Timeframe: M15 entry (H4/H1 context)", f"Market Bias: {bias}",
         f"H4 bias: {tr.get('h4', '-')} | H1 confirmation: {tr.get('h1', '-')} | M15 entry confirmation: {tr.get('m15', '-')} (closed candle)",
         f"Market direction: {res.get('direction', bias)}",
@@ -524,6 +550,11 @@ def decide(market, now_ts=None, d=None):
     live = {k: v for k, v in votes.items() if v.get("side")}
     bias, h4, h1 = bias_state(main, live)
     out["bias"], out["h4"], out["h1"] = bias, h4, h1
+    try:
+        import adaptive_learning_engine as ale
+        out["quality"] = ale.quality(out.get("score")) if out.get("main") else "NOT COMPUTED"
+    except Exception:                                              # noqa: BLE001
+        out["quality"] = "NOT COMPUTED"
     want = {"BULLISH": "buy", "BEARISH": "sell"}.get(bias)
     out["disagree"] = sorted(LABEL[k] + " " + v["side"].upper() for k, v in live.items() if want and v["side"] != want)
     if out["decision"].startswith("CONFIRMED"):
@@ -777,6 +808,11 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
             else:
                 m = res["main"]
                 d["sent"][res["id"]] = int(now_ts)
+                try:
+                    import adaptive_learning_engine as ale
+                    ale.record_signal(res["id"], market, res["side"], res.get("main"), res.get("modules"), res.get("score"), now_ts, res.get("adaptive"))
+                except Exception:                                  # noqa: BLE001
+                    pass
                 lifecycle.move(d["life"], res["id"], "CONFIRMED", now_ts)
                 d["active"][res["id"]] = {"market": market, "side": res["side"], "ts": int(now_ts),
                                           "expires": int(now_ts + valid_minutes() * 60), "early_exit": m.get("early_exit"),

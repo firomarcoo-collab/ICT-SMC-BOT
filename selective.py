@@ -445,6 +445,16 @@ def fib_check(m15, side, entry, lo=None, hi=None):
                     f"{'INSIDE' if inside else 'outside'} the {int(lo * 100)}-{int(hi * 100)}% golden zone")
 
 
+def _regime_of(c15, h4, h1, cfg, adx):
+    """Market regime label for the adaptive engine (never raises, never used by a mandatory rule)."""
+    try:
+        import adaptive_learning_engine as ale
+        a = adx[0] if isinstance(adx, (tuple, list)) and adx else (adx if isinstance(adx, (int, float)) else None)
+        return ale.detect_regime(c15, st.current_trend(st.structure_events(h4, cfg.htf_k)), st.current_trend(st.structure_events(h1, cfg.htf_k)), a)
+    except Exception:                                              # noqa: BLE001
+        return "UNKNOWN"
+
+
 def evaluate_fibonacci(model, m15, side, entry, zone=None, lo=None, hi=None):
     """(ok, text) per model, so one model's rule never punishes the other.
     SMC_PRIME: the entry must sit in the golden zone (50-79%) of the latest M15 leg (fib_check, unchanged).
@@ -1130,7 +1140,8 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
                     "trends": {"h4": st.current_trend(st.structure_events(h4, cfg.htf_k)) or "unknown",
                                "h1": st.current_trend(st.structure_events(h1, cfg.htf_k)) or "unknown",
                                "m15": st.current_trend(st.structure_events(c15, 2)) or "unknown",
-                               "fib_leg": (st.premium_discount(c15, 3) or {}).get("direction") or "none"},
+                               "fib_leg": (st.premium_discount(c15, 3) or {}).get("direction") or "none",
+                               "regime": _regime_of(c15, h4, h1, cfg, ax)},
                     "strength": forex_strength(score100) if cfg.forex else None,
                     "pip": markets_pip(market), "risk": risk, "atr15": atr15,
                     "tf": tf_agreement(side, m1, m5, m15, h1, h4, cfg),

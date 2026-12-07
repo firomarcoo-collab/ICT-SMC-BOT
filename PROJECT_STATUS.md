@@ -206,3 +206,6 @@ Sweep mandatory everywhere, strict 420 s freshness (late-scan window opt-in), un
 
 ## Order Flow Pulse authority (done)
 Pulse = activity analysis + supporting evidence. 704 tests pass. Local backup tag `backup-before-pulse-authority-4dec` (push blocked). Effect on live behaviour not measured.
+
+## Adaptive learning engine (done, collecting data)
+Recording, regimes, bounded factors, out-of-sample validation, versions, audit, rollback, quality bands, report. Mode OBSERVE. 724 tests pass. The journal has only a handful of closed trades: nothing can be learned or claimed until ~30 closed signals per key exist. Local backup tag `backup-before-adaptive-7dec` (push blocked).

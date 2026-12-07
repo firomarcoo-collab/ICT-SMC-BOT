@@ -1159,6 +1159,12 @@ def restore_tracking(store, track, names):
         if it.get("ref"):
             store.close(it["ref"], outcome)
             unified_engine.record_result(it["ref"], outcome)         # lifecycle: TP_HIT / LOSS once per confirmed signal
+            try:
+                import adaptive_learning_engine as ale
+                if ale.record_result(it["ref"], outcome, it.get("mfe"), it.get("mae")):     # closed signals only feed the learning
+                    ale.update()                                                       # new validated-or-not version, rollback check, audit
+            except Exception:                                      # noqa: BLE001
+                pass
     track.on_done = _done
     unfollowed = []
     for sid, sig in list(store.active_signals.items()):
