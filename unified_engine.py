@@ -445,6 +445,7 @@ def _decide(market, now_ts=None, d=None):
     out["decision"] = "CONFIRMED " + side.upper()
     out["id"] = f"{market}-UNI-{side}-{main['id']}"
     out["votes"] = live
+    out["pulse_vote"] = pulse_v                                    # supporting evidence: shown in the alert, not part of the entry zone
     return out
 
 
@@ -458,8 +459,10 @@ def _utc(ts):
 
 def pulse_note(votes):
     p = (votes or {}).get("pulse") or {}
-    return ("CONFIRMED (momentum from candle range: this feed has no volume; not real order flow)" if p.get("proxy")
-            else "CONFIRMED (momentum from candle volume/range data, not real order flow)")
+    if not p.get("side"):
+        return "no live activity estimate (not required)"
+    src = "candle range: this feed has no volume" if p.get("proxy") else "candle volume/range"
+    return f"{p['side'].upper()} activity, supporting evidence only (estimate from {src}, not real order flow)"
 
 
 def format_setup(res, digits=2):
@@ -504,10 +507,10 @@ def format_alert(res, digits=2, now_ts=None):
         f"Take Profit 2: {_n(m['tp2'], digits)} (next H1 liquidity)", "",
         "SMC Prime (structure & direction): CONFIRMED",
         "ICT Session Scalper (liquidity & timing): CONFIRMED",
-        f"Order Flow Pulse (momentum): {pulse_note(votes)}", "",
+        f"Order Flow Pulse (activity, supporting): {pulse_note({'pulse': res.get('pulse_vote')})}", "",
         f"Confluence Score: {res['score']:.0f}/100 (counts conditions, not a win probability)",
         f"Quality band: {res.get('quality', '-')} | market regime: {((res.get('adaptive') or {}).get('regime')) or '-'}",
-        "Timeframe: M15 entry (H4/H1 context)", f"Market Bias: {bias}",
+        "Timeframe: M15 entry (H4/H1 context)",
         f"H4 bias: {tr.get('h4', '-')} | H1 confirmation: {tr.get('h1', '-')} | M15 entry confirmation: {tr.get('m15', '-')} (closed candle)",
         f"Market direction: {res.get('direction', bias)}",
         f"Liquidity: {rep.get('liquidity') or '-'}", f"Structure: {rep.get('structure') or '-'}",
@@ -675,7 +678,7 @@ def gold_watch(market, now_ts, d=None):
                  f"Market direction: {res['direction']} | H4 {res.get('h4') or '-'} | H1 {res.get('h1') or '-'}",
                  ("INTENSE WATCH today (every 5 min, any change within 1 min)" if intense else "Watch"),
                  "Strategies: " + ", ".join(f"{LABEL[k]} {mods.get(k) or 'no live signal'}" for k in ("smc", "scalper", "pulse")),
-                 f"Decision: {res['decision']} | score {res.get('score')}/{min_score():g}"]
+                 f"Decision: {res['decision']} | score {res.get('score')}/100 (minimum {min_score():g})"]
         if res.get("disagree"):
             lines.append("Disagree with the direction: " + ", ".join(res["disagree"]))
         m = res.get("main")
