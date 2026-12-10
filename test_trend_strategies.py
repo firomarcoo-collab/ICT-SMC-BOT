@@ -271,3 +271,51 @@ def test_crt_is_part_of_scan_and_the_names():
     evs = ts.scan("XAUUSD", {"h4": h4, "m15": m15, "m5": []}, int(m15[-1]["time"].timestamp()) + 900, True)
     assert any(e["strategy"] == "CRT" and e["market"] == "XAUUSD" for e in evs)
     assert "CANDLE RANGE THEORY" in ts.format_analysis([e for e in evs if e["strategy"] == "CRT"][0])
+
+
+# ---- VP (Volume Profile) -----------------------------------------------------------------------------------------------------------------
+def _vp_bars(extra):
+    """96 M15 bars oscillating 100..104 with the heaviest volume around 102, then the given (o, h, l, c) rows; 12 earlier flat bars so the history is long enough."""
+    rows = []
+    for i in range(110 - len(extra)):
+        c = 102 + (1 if i % 4 == 1 else -1 if i % 4 == 3 else 0) * 1.0
+        rows.append((c, c + 1.0, c - 1.0, c, 500 if 101 <= c <= 103 else 50))
+    out = [bar(i, o, h, l, c, v) for i, (o, h, l, c, v) in enumerate(rows)]
+    n = len(out)
+    out += [bar(n + j, o, h, l, c, 100) for j, (o, h, l, c) in enumerate(extra)]
+    return out
+
+
+def test_volume_profile_poc_and_value_area():
+    prof = ts.volume_profile(_vp_bars([(102, 102.5, 101.5, 102)] * 2)[:-2])
+    assert prof and 100.5 < prof[0] < 103.5 and prof[2] < prof[0] < prof[1] and prof[1] - prof[2] <= 5
+    assert ts.volume_profile(series([100] * 30, vol=0)) is None                       # no volume data: no profile, never a guess
+    assert ts.volume_profile([]) is None
+
+
+def test_vp_sell_after_closing_above_value_area_and_back_inside():
+    bars = _vp_bars([(104.5, 105.5, 104.4, 105.2), (105.0, 105.1, 102.2, 102.4)])
+    prof = ts.volume_profile(bars[-98:-2])
+    assert prof[1] < 105.2 and prof[2] < 102.4 < prof[1] and 102.4 > prof[0] - 3
+    ev = ts.volume_profile_reversion(bars)
+    assert ev and ev["side"] == "sell" and ev["strategy"] == "VP" and ev["tp2"] == prof[0] and ev["sl"] > ev["entry"] > ev["tp1"]
+    assert abs((ev["entry"] - ev["tp1"]) - (ev["sl"] - ev["entry"])) < 1e-9
+
+
+def test_vp_buy_mirror():
+    bars = _vp_bars([(100.5, 100.6, 99.6, 99.8), (100.0, 102.0, 99.9, 101.9)])
+    ev = ts.volume_profile_reversion(bars)
+    assert ev and ev["side"] == "buy" and ev["sl"] < ev["entry"] < ev["tp1"] and ev["tp2"] > ev["entry"]
+    assert any("R:R" in v for v in ev["vetoes"])                                       # the POC is too close for 1:2: shadow-logged but vetoed
+
+
+def test_vp_needs_both_the_exit_and_the_return_and_volume():
+    bars = _vp_bars([(102, 102.5, 101.5, 102)] * 2)
+    assert ts.volume_profile_reversion(bars) is None                                  # never left the value area
+    assert ts.volume_profile_reversion(bars[:50]) is None                             # short history
+    flat = series([100] * 130, vol=0)
+    assert ts.volume_profile_reversion(flat) is None                                  # no volume feed
+
+
+def test_vp_is_part_of_scan_and_the_names():
+    assert "VP" in ts.NAMES and ts.TF_SEC["VP"] == 900

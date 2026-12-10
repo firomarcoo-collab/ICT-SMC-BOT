@@ -214,3 +214,5 @@ Recording, regimes, bounded factors, out-of-sample validation, versions, audit, 
 Root cause: no main-chain signal existed, so the trace printed the main chain's defaults. Intentional difference (SMC = setup zone being approached; unified = full chain). Added structured diagnostic report, stored main-chain WAIT status, honest SMC label. 735 tests pass. Local backup tag `backup-before-diagnostic-7dec`.
 
 - CRT (Candle Range Theory) added as the 4th SHADOW strategy inside `trend_strategies.py` (no new engine): H4 range candle swept and closed back inside, first closed M15 confirmation, stop behind the sweep, TP1 1R, TP2 opposite end of the range. Logged/tracked/analysis-only like the other three. Tests 742 passed. Not measured on real results; promotion needs 30+ resolved outcomes (`python trend_strategies.py`).
+
+- VP (Volume Profile value-area return to POC) added as the 5th SHADOW strategy in `trend_strategies.py`; candle volume only (approximate), no volume = no verdict. Not measured on real results.

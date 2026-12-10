@@ -1,9 +1,11 @@
-"""Four extra strategies, SHADOW ONLY: they are logged to strategy_shadow.jsonl for comparison and never send an alert or change a confirmation.
+"""Five extra strategies, SHADOW ONLY: they are logged to strategy_shadow.jsonl for comparison and never send an alert or change a confirmation.
   1. Smart Trend Continuation: 4H SuperTrend + EMA200 trend, 15m Stochastic RSI exits the pullback zone, volume above its average.
   2. Volume Breakout: Bollinger squeeze, then a CLOSED candle outside the band with volume above 2 x the 20-bar average.
   3. VWAP Mean Reversion: M5 price closed 2 standard deviations away from the day's VWAP, then a closed reversal candle back inside.
   4. CRT (Candle Range Theory): on a closed H4 candle pair, candle 2 swept one side of candle 1's range and CLOSED back inside it; the entry candle is the first closed
      M15 candle after that which closes in the opposite direction and breaks the previous M15 extreme. Target = the other end of candle 1's range.
+  5. VP (Volume Profile): POC / VAH / VAL (70% value area) from the previous 96 closed M15 bars; the previous M15 bar closed outside the value area, the last closed
+     M15 bar closed back inside with a reversal body; target = the POC. No volume data = no verdict (never guessed).
 Rules shared by all: closed candles only, ATR stop (1.5 x ATR), TP1 = 1R, TP2 = 2R at least, a setup with R:R below 2 is vetoed, no volume data = no volume strategy
 (never guessed). Only the logic is here; whether any of them earns its place must be measured first."""
 from __future__ import annotations
@@ -279,14 +281,68 @@ def crt(h4, m15):
     return ev
 
 
+def volume_profile(bars, nbins=50, va=0.70):
+    """(poc, vah, val) of the closed bars: each bar's volume is spread evenly over the price bins its high-low range covers; the value area grows from the POC bin to the
+    neighbouring bin with more volume until it holds `va` of the total. None when the feed has no volume or the range is flat."""
+    vol = [float(b.get("volume") or 0) for b in bars]
+    if not bars or sum(vol) <= 0:
+        return None
+    lo, hi = min(b["low"] for b in bars), max(b["high"] for b in bars)
+    if hi <= lo:
+        return None
+    step = (hi - lo) / nbins
+    h = [0.0] * nbins
+    for b, v in zip(bars, vol):
+        i0, i1 = min(int((b["low"] - lo) / step), nbins - 1), min(int((b["high"] - lo) / step), nbins - 1)
+        for i in range(i0, i1 + 1):
+            h[i] += v / (i1 - i0 + 1)
+    k = max(range(nbins), key=lambda i: h[i])
+    a = z = k
+    got, tot = h[k], sum(h)
+    while got < va * tot and (a > 0 or z < nbins - 1):
+        up = h[z + 1] if z < nbins - 1 else -1
+        dn = h[a - 1] if a > 0 else -1
+        if up >= dn:
+            z += 1
+            got += h[z]
+        else:
+            a -= 1
+            got += h[a]
+    return lo + (k + 0.5) * step, lo + (z + 1) * step, lo + a * step
+
+
+def volume_profile_reversion(m15):
+    """Strategy 5, VP. Profile = the 96 closed M15 bars BEFORE the last two. The previous bar closed outside the value area (above VAH or below VAL) and the last bar closed
+    back inside with a reversal body: trade back to the POC. Stop = the extreme of those two bars +/- 0.5 ATR, TP1 = 1R; vetoed under 1:2 (the POC too close)."""
+    if len(m15) < 110:
+        return None
+    prof = volume_profile(m15[-98:-2])
+    a = atr(m15)
+    if not prof or not a:
+        return None
+    poc, vah, val = prof
+    prev, last = m15[-2], m15[-1]
+    if prev["close"] > vah and val < last["close"] < vah and last["close"] < last["open"]:
+        sl = max(prev["high"], last["high"]) + 0.5 * a
+        r = sl - last["close"]
+        if r > 0 and poc < last["close"]:
+            return _event("VP", "sell", last["close"], sl, last["close"] - r, poc, f"closed above the value area high {vah:.2f}, back inside; target POC {poc:.2f}", last["time"])
+    if prev["close"] < val and val < last["close"] < vah and last["close"] > last["open"]:
+        sl = min(prev["low"], last["low"]) - 0.5 * a
+        r = last["close"] - sl
+        if r > 0 and poc > last["close"]:
+            return _event("VP", "buy", last["close"], sl, last["close"] + r, poc, f"closed below the value area low {val:.2f}, back inside; target POC {poc:.2f}", last["time"])
+    return None
+
+
 # ---------------------------------------------------------------- scan + shadow log ---------------------------------------------------------
 def scan(market, data, now_ts, session_ok=None):
-    """All four strategies for one market from closed candles in `data` (keys m5, m15, h4). Session / weekend filter applied as a veto when known."""
+    """All five strategies for one market from closed candles in `data` (keys m5, m15, h4). Session / weekend filter applied as a veto when known."""
     out = []
     day0 = int(now_ts) - int(now_ts) % 86400
     m5 = [b for b in (data.get("m5") or [])]
     day = [b for b in m5 if int(b["time"].timestamp()) >= day0]
-    for fn, arg in ((smart_trend, (data.get("h4") or [], data.get("m15") or [])), (volume_breakout, (data.get("m15") or [],)), (vwap_reversion, (day,)), (crt, (data.get("h4") or [], data.get("m15") or []))):
+    for fn, arg in ((smart_trend, (data.get("h4") or [], data.get("m15") or [])), (volume_breakout, (data.get("m15") or [],)), (vwap_reversion, (day,)), (crt, (data.get("h4") or [], data.get("m15") or [])), (volume_profile_reversion, (data.get("m15") or [],))):
         try:
             ev = fn(*arg)
         except Exception:                                          # noqa: BLE001
@@ -328,7 +384,7 @@ def log(events):
     return len(log_new(events))
 
 
-NAMES = {"SMART_TREND": "SMART TREND CONTINUATION", "VOLUME_BREAKOUT": "VOLUME BREAKOUT", "VWAP_REVERSION": "VWAP MEAN REVERSION", "CRT": "CANDLE RANGE THEORY (CRT)"}
+NAMES = {"SMART_TREND": "SMART TREND CONTINUATION", "VOLUME_BREAKOUT": "VOLUME BREAKOUT", "VWAP_REVERSION": "VWAP MEAN REVERSION", "CRT": "CANDLE RANGE THEORY (CRT)", "VP": "VOLUME PROFILE (VALUE AREA RETURN TO POC)"}
 
 
 def alerts_on():
@@ -348,7 +404,7 @@ def outcomes_file():
     return os.environ.get("STRATEGY_OUTCOMES_FILE", "strategy_outcomes.jsonl")
 
 
-TF_SEC = {"SMART_TREND": 900, "VOLUME_BREAKOUT": 900, "VWAP_REVERSION": 300, "CRT": 900}
+TF_SEC = {"SMART_TREND": 900, "VOLUME_BREAKOUT": 900, "VWAP_REVERSION": 300, "CRT": 900, "VP": 900}
 EXPIRE_SEC = 48 * 3600
 
 
