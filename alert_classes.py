@@ -51,6 +51,8 @@ EXTRA_CLASSES = {      # IFVG / state-flip alerts (flip_ifvg.py): analysis only,
     "SMC_SIGNAL": {"emoji": "🧠", "title": "SMC PRIME", "vibrate": "600,120,600", "voice": "S M C prime signal"},
     "PULSE_SIGNAL": {"emoji": "⚡", "title": "ORDER FLOW PULSE (ESTIMATE)", "vibrate": "400,100,400", "voice": "Order flow pulse, estimate"},
     "TREND_ANALYSIS": {"emoji": "📈", "title": "STRATEGY ANALYSIS", "vibrate": "300,100,300", "voice": "Strategy analysis"},
+    "CRT_ANALYSIS": {"emoji": "🕯️", "title": "CRT ANALYSIS", "vibrate": "250,80,250,80,500", "voice": "C R T analysis"},
+    "VP_ANALYSIS": {"emoji": "📊", "title": "VOLUME PROFILE ANALYSIS", "vibrate": "500,80,250,80,250", "voice": "Volume profile analysis"},
     "PULSE_INVALIDATED": {"emoji": "🔴", "title": "PULSE INVALIDATED", "vibrate": "300,100,300", "voice": "Pulse invalidated"},
 }
 
@@ -76,6 +78,8 @@ AR = {   # class -> (Arabic title, spoken label, what it means and what to do)
     "SMC_SIGNAL": ("إشارة SMC Prime", "إس إم سي برايم", "تلاقي عاملين على الأقل مع اتجاه H1. الدخول من بداية منطقة OB. أنت تنفّذ بنفسك. لا ضمان للنجاح."),
     "PULSE_SIGNAL": ("نبضة حجم (تقديرية)", "نبضة حجم تقديرية", "نبضة حجم مع جسم قوي. هذا تقدير من حجم الشموع وليس تدفق أوامر حقيقياً. سكالبينج سريع."),
     "TREND_ANALYSIS": ("تحليل استراتيجية", "تحليل استراتيجية", "تحليل من استراتيجية واحدة لم تُقَس نتائجها بعد. ليس إشارة دخول ولا أمراً معلقاً. لا تدخل قبل التأكيد الموحد BUY أو SELL."),
+    "CRT_ANALYSIS": ("تحليل CRT نطاق الشمعة", "تحليل سي آر تي", "كسح سيولة شمعة H4 وإغلاق داخل النطاق مع تأكيد M15. تحليل من استراتيجية واحدة لم تُقَس نتائجها بعد، وليس إشارة دخول ولا أمراً معلقاً. لا تدخل قبل التأكيد الموحد BUY أو SELL."),
+    "VP_ANALYSIS": ("تحليل بروفايل الحجم", "تحليل بروفايل الحجم", "السعر عاد إلى منطقة القيمة بعد إغلاق خارجها والهدف POC. الحجم تقديري من الشموع. تحليل من استراتيجية واحدة لم تُقَس نتائجها بعد، وليس إشارة دخول. لا تدخل قبل التأكيد الموحد BUY أو SELL."),
     "PULSE_INVALIDATED": ("إلغاء نبضة الحجم", "إلغاء النبضة", "ابتلعت الشمعة التالية النبضة أو عادت داخل النطاق السابق. الاندفاع انتهى."),
     "DISP_SETUP": ("إعداد اندفاع بعد سحب سيولة", "إعداد اندفاع", "حدث اندفاع قوي مع سحب سيولة أو اختراق. ننتظر عودة السعر لاختبار المنطقة ثم شمعة تأكيد. لا تلاحق السعر."),
     "DISP_RETEST": ("إعادة اختبار الاندفاع", "إعادة اختبار", "عاد السعر إلى المنطقة. ننتظر شمعة M15 مغلقة بالاتجاه. لا دخول الآن."),
@@ -276,7 +280,7 @@ def deliver(cls, text, sid=None, quiet=False):
     loud = not quiet
     run(["termux-notification", "--title", f"{spec['emoji']} {title}", "--content", shown,
          "--priority", "high" if loud else "low", "--id", f"kenan-{cls}"] + (["--vibrate", spec["vibrate"]] if loud else []) + tap
-        + (["--sound"] if loud and cls.endswith(("SIGNAL", "CONFIRMED")) and os.environ.get("SIGNAL_SOUND", "1") != "0" else [])
+        + (["--sound"] if loud and (cls.endswith(("SIGNAL", "CONFIRMED")) or cls in ("CRT_ANALYSIS", "VP_ANALYSIS")) and os.environ.get("SIGNAL_SOUND", "1") != "0" else [])
         + (decisions.button_args(sid) if loud and sid and cls in DECISION_CLASSES else []))
     if cls.startswith("SMC") and os.environ.get("ALERT_VOICE", "1") != "0":     # the spoken voice belongs to SMC Prime only
         run(["termux-tts-speak", "-l", "ar", AR[cls][1]] if ar else ["termux-tts-speak", spec["voice"]])

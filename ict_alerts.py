@@ -852,7 +852,7 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
                     if not _ev["vetoes"] and (now_ts - int(_ev["bar_time"].timestamp()) < 1800):      # passed every veto and is still fresh
                         _txt = trend_strategies.format_analysis(_ev, inst.get("digits", 2))
                         print(f"[strategy analysis] {name} {_ev['strategy']} {_ev['side']}", flush=True)
-                        alert_classes.deliver("TREND_ANALYSIS", _txt, f"{name}-{_ev['strategy']}-{_ev['bar_time']}")
+                        alert_classes.deliver({"CRT": "CRT_ANALYSIS", "VP": "VP_ANALYSIS"}.get(_ev["strategy"], "TREND_ANALYSIS"), _txt, f"{name}-{_ev['strategy']}-{_ev['bar_time']}")
     except Exception as _e:                                           # noqa: BLE001
         log.info("trend_strategies shadow skipped for %s: %s", name, _e)
     try:                                                              # ICT concept features (daily bias, FVG/OB/breaker quality, sweep quality): SHADOW only

@@ -76,3 +76,27 @@ def test_the_ifvg_flow_is_fully_arabic_in_ar(tmp_path, monkeypatch):
     assert "لم تصدر كإشارة: السبريد غير معروف" in text and "القرار لك" in text
     for bad in ("Optimal Entry", "Hard SL", "Early Exit", "Suggested", "NOT issued", "Current state", "Confluence: [", "Reason:", "Session:"):
         assert bad not in text, bad
+
+
+def test_crt_and_vp_alerts_have_their_own_tone_vibration_notification_and_no_voice(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ac.shutil, "which", lambda c: "/bin/" + c)
+    monkeypatch.setattr(ac.subprocess, "Popen", lambda cmd, **k: calls.append(cmd))
+    monkeypatch.delenv("ALERT_LANG", raising=False)
+    vib = {}
+    for cls in ("CRT_ANALYSIS", "VP_ANALYSIS", "TREND_ANALYSIS"):
+        calls.clear()
+        started = ac.deliver(cls, "x", "sid")
+        n = next(c for c in calls if c[0] == "termux-notification")
+        vib[cls] = n[n.index("--vibrate") + 1]
+        assert ("--sound" in n) == (cls != "TREND_ANALYSIS") and n[n.index("--priority") + 1] == "high"
+        assert "termux-tts-speak" not in started                                    # the spoken voice stays SMC Prime only
+    assert len(set(vib.values())) == 3                                             # each one is recognisable by its vibration pattern
+    monkeypatch.setenv("ALERT_LANG", "ar")
+    for cls in ("CRT_ANALYSIS", "VP_ANALYSIS"):
+        assert not ac.AR[cls][0].isascii() and "ليس إشارة دخول" in ac.AR[cls][2]
+
+
+def test_ict_alerts_routes_crt_and_vp_to_their_classes():
+    src = open("ict_alerts.py").read()
+    assert '"CRT": "CRT_ANALYSIS"' in src and '"VP": "VP_ANALYSIS"' in src
