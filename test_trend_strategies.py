@@ -197,3 +197,77 @@ def test_concept_line_and_latest(tmp_path, monkeypatch):
     assert cf.line(None) == "Concepts: no fresh snapshot"
     cf.log(dict(snap, bar_time="b1"))
     assert cf.latest("XAUUSD", 1500)["bar_time"] == "b1" and cf.latest("XAUUSD", 9999) is None
+
+
+# ---- CRT (Candle Range Theory) -----------------------------------------------------------------------------------------------------------
+def _crt_h4(c2):
+    """14 flat H4 bars, candle 1 = 100..110 (range 10), then candle 2 = c2 (o, h, l, c)."""
+    base = [bar(i, 105, 106, 104, 105, step=14400) for i in range(14)]
+    base.append(bar(14, 102, 110, 100, 105, step=14400))             # candle 1: high 110, low 100
+    base.append(bar(15, *c2, step=14400))
+    return base
+
+
+def _crt_m15(h4, rows):
+    """20 quiet M15 bars before candle 2 closes, then the given (o, h, l, c) rows starting right after it."""
+    t_close = h4[-1]["time"] + dt.timedelta(hours=4)
+    pre = [{"time": t_close - dt.timedelta(minutes=15 * (20 - i)), "open": 105, "high": 105.5, "low": 104.5, "close": 105, "volume": 1} for i in range(20)]
+    post = [{"time": t_close + dt.timedelta(minutes=15 * i), "open": o, "high": h, "low": l, "close": c, "volume": 1} for i, (o, h, l, c) in enumerate(rows)]
+    return pre + post
+
+
+def test_crt_bearish_sweep_of_the_high_then_m15_confirmation():
+    h4 = _crt_h4((107, 112, 106, 108))                               # swept 110 by 2, closed back inside
+    m15 = _crt_m15(h4, [(108, 108.4, 107.4, 107.6)])                 # first bearish close below the previous low (104.5) is NOT this: previous bar low
+    m15[-2]["low"] = 107.8                                           # make the previous low sit above the confirmation close
+    ev = ts.crt(h4, m15)
+    assert ev and ev["strategy"] == "CRT" and ev["side"] == "sell"
+    assert ev["sl"] > 112 and ev["sl"] > ev["entry"] > ev["tp1"] > ev["tp2"] and ev["tp2"] == 100
+    assert abs((ev["entry"] - ev["tp1"]) - (ev["sl"] - ev["entry"])) < 1e-9          # TP1 = 1R
+
+
+def test_crt_bullish_sweep_of_the_low():
+    h4 = _crt_h4((103, 104, 98, 102))
+    m15 = _crt_m15(h4, [(102, 102.6, 101.9, 102.5)])
+    m15[-2]["high"] = 102.2
+    ev = ts.crt(h4, m15)
+    assert ev and ev["side"] == "buy" and ev["sl"] < 98 and ev["tp2"] == 110 and ev["sl"] < ev["entry"] < ev["tp1"] < ev["tp2"]
+
+
+def test_crt_close_beyond_the_range_is_a_breakout_not_crt():
+    assert ts.crt(_crt_h4((107, 113, 106, 111)), _crt_m15(_crt_h4((107, 113, 106, 111)), [(111, 111, 110, 110.5)])) is None   # closed above candle 1
+    assert ts.crt(_crt_h4((107, 109, 101, 108)), _crt_m15(_crt_h4((107, 109, 101, 108)), [(108, 108, 107, 107.5)])) is None   # no sweep at all
+
+
+def test_crt_needs_the_confirmation_candle_to_be_the_latest_and_the_first():
+    h4 = _crt_h4((107, 112, 106, 108))
+    m15 = _crt_m15(h4, [(108, 108.2, 107.9, 108.1)])                 # candle 2 just closed, no bearish confirmation yet
+    assert ts.crt(h4, m15) is None
+    m15 = _crt_m15(h4, [(108, 108.4, 107.4, 107.6), (107.6, 107.7, 107.0, 107.1)])
+    m15[-3]["low"] = 107.8
+    assert ts.crt(h4, m15) is None                                   # the first confirmation was the earlier bar: nothing new now
+
+
+def test_crt_vetoes_chasing_past_the_midpoint_and_low_rr():
+    h4 = _crt_h4((107, 112, 106, 108))
+    m15 = _crt_m15(h4, [(108, 108.3, 103.0, 104.0)])                 # already dropped under the midpoint (105)
+    m15[-2]["low"] = 107.8
+    ev = ts.crt(h4, m15)
+    assert ev and any("midpoint" in v for v in ev["vetoes"])
+
+
+def test_crt_tiny_candle_one_or_short_history_gives_no_verdict():
+    assert ts.crt(_crt_h4((107, 112, 106, 108))[-5:], _crt_m15(_crt_h4((107, 112, 106, 108)), [(108, 108.4, 107.4, 107.6)])) is None
+    h4 = _crt_h4((100.6, 100.9, 100.3, 100.5))
+    h4[-2] = bar(14, 100.4, 100.7, 100.2, 100.5, step=14400)         # candle 1 range 0.5 < 0.5 x ATR(H4)
+    assert ts.crt(h4, _crt_m15(h4, [(100.5, 100.5, 100.0, 100.1)])) is None
+
+
+def test_crt_is_part_of_scan_and_the_names():
+    assert "CRT" in ts.NAMES and ts.TF_SEC["CRT"] == 900
+    h4 = _crt_h4((107, 112, 106, 108))
+    m15 = _crt_m15(h4, [(108, 108.4, 107.4, 107.6)])
+    m15[-2]["low"] = 107.8
+    evs = ts.scan("XAUUSD", {"h4": h4, "m15": m15, "m5": []}, int(m15[-1]["time"].timestamp()) + 900, True)
+    assert any(e["strategy"] == "CRT" and e["market"] == "XAUUSD" for e in evs)
+    assert "CANDLE RANGE THEORY" in ts.format_analysis([e for e in evs if e["strategy"] == "CRT"][0])

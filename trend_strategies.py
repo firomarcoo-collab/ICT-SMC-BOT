@@ -1,7 +1,9 @@
-"""Three extra strategies, SHADOW ONLY: they are logged to strategy_shadow.jsonl for comparison and never send an alert or change a confirmation.
+"""Four extra strategies, SHADOW ONLY: they are logged to strategy_shadow.jsonl for comparison and never send an alert or change a confirmation.
   1. Smart Trend Continuation: 4H SuperTrend + EMA200 trend, 15m Stochastic RSI exits the pullback zone, volume above its average.
   2. Volume Breakout: Bollinger squeeze, then a CLOSED candle outside the band with volume above 2 x the 20-bar average.
   3. VWAP Mean Reversion: M5 price closed 2 standard deviations away from the day's VWAP, then a closed reversal candle back inside.
+  4. CRT (Candle Range Theory): on a closed H4 candle pair, candle 2 swept one side of candle 1's range and CLOSED back inside it; the entry candle is the first closed
+     M15 candle after that which closes in the opposite direction and breaks the previous M15 extreme. Target = the other end of candle 1's range.
 Rules shared by all: closed candles only, ATR stop (1.5 x ATR), TP1 = 1R, TP2 = 2R at least, a setup with R:R below 2 is vetoed, no volume data = no volume strategy
 (never guessed). Only the logic is here; whether any of them earns its place must be measured first."""
 from __future__ import annotations
@@ -223,14 +225,68 @@ def vwap_reversion(m5_day):
     return None
 
 
+def crt(h4, m15):
+    """Strategy 4, CRT. Candle 1 = h4[-2] (the range), candle 2 = h4[-1] (closed): its wick passed one extreme of candle 1 by no more than 1.5 H4 ATR and it CLOSED back
+    inside the range (a close beyond the other side is a breakout, not CRT). Entry = the FIRST closed M15 candle after candle 2 closed that closes in the trade direction and
+    beyond the previous M15 high/low (an assumption of this project, not a measured edge); only emitted while that candle is the latest one. Stop = the swept extreme
+    +/- 0.5 M15 ATR, TP1 = 1R, TP2 = the opposite end of candle 1 (vetoed under 1:2, or when price has already travelled past the range midpoint)."""
+    if len(h4) < 16 or len(m15) < 20:
+        return None
+    c1, c2 = h4[-2], h4[-1]
+    a4, a15 = atr(h4), atr(m15)
+    if not a4 or not a15:
+        return None
+    rng = c1["high"] - c1["low"]
+    if rng < 0.5 * a4:                                             # a tiny candle 1 is noise, not a range worth trading
+        return None
+    side = None
+    if c2["high"] > c1["high"] and c1["low"] < c2["close"] < c1["high"] and c2["high"] - c1["high"] <= 1.5 * a4:
+        side = "sell"
+    elif c2["low"] < c1["low"] and c1["low"] < c2["close"] < c1["high"] and c1["low"] - c2["low"] <= 1.5 * a4:
+        side = "buy"
+    if side is None:
+        return None
+    t0 = c2["time"].timestamp() + 14400                           # candle 2 is closed from here on
+    after = [i for i, b in enumerate(m15) if b["time"].timestamp() >= t0]
+    first = None
+    for i in after:
+        if i < 1:
+            continue
+        b, p = m15[i], m15[i - 1]
+        if (side == "sell" and b["close"] < b["open"] and b["close"] < p["low"]) or (side == "buy" and b["close"] > b["open"] and b["close"] > p["high"]):
+            first = i
+            break
+    if first is None or first != len(m15) - 1:                     # only the first confirmation, and only while it is the latest closed candle
+        return None
+    last = m15[-1]
+    mid = (c1["high"] + c1["low"]) / 2
+    if side == "sell":
+        sl, tp2 = c2["high"] + 0.5 * a15, c1["low"]
+        r = sl - last["close"]
+        ev = _event("CRT", "sell", last["close"], sl, last["close"] - r, tp2, "", last["time"])
+        late = last["close"] <= mid
+    else:
+        sl, tp2 = c2["low"] - 0.5 * a15, c1["high"]
+        r = last["close"] - sl
+        ev = _event("CRT", "buy", last["close"], sl, last["close"] + r, tp2, "", last["time"])
+        late = last["close"] >= mid
+    if r <= 0:
+        return None
+    ev["reason"] = (f"H4 candle swept the {'high' if side == 'sell' else 'low'} of the previous H4 range and closed back inside; M15 closed candle confirms; "
+                    f"range {c1['low']:.2f}-{c1['high']:.2f}, midpoint {mid:.2f}")
+    if late:
+        ev["vetoes"].append("price is already past the range midpoint (chasing)")
+    return ev
+
+
 # ---------------------------------------------------------------- scan + shadow log ---------------------------------------------------------
 def scan(market, data, now_ts, session_ok=None):
-    """All three strategies for one market from closed candles in `data` (keys m5, m15, h4). Session / weekend filter applied as a veto when known."""
+    """All four strategies for one market from closed candles in `data` (keys m5, m15, h4). Session / weekend filter applied as a veto when known."""
     out = []
     day0 = int(now_ts) - int(now_ts) % 86400
     m5 = [b for b in (data.get("m5") or [])]
     day = [b for b in m5 if int(b["time"].timestamp()) >= day0]
-    for fn, arg in ((smart_trend, (data.get("h4") or [], data.get("m15") or [])), (volume_breakout, (data.get("m15") or [],)), (vwap_reversion, (day,))):
+    for fn, arg in ((smart_trend, (data.get("h4") or [], data.get("m15") or [])), (volume_breakout, (data.get("m15") or [],)), (vwap_reversion, (day,)), (crt, (data.get("h4") or [], data.get("m15") or []))):
         try:
             ev = fn(*arg)
         except Exception:                                          # noqa: BLE001
@@ -272,7 +328,7 @@ def log(events):
     return len(log_new(events))
 
 
-NAMES = {"SMART_TREND": "SMART TREND CONTINUATION", "VOLUME_BREAKOUT": "VOLUME BREAKOUT", "VWAP_REVERSION": "VWAP MEAN REVERSION"}
+NAMES = {"SMART_TREND": "SMART TREND CONTINUATION", "VOLUME_BREAKOUT": "VOLUME BREAKOUT", "VWAP_REVERSION": "VWAP MEAN REVERSION", "CRT": "CANDLE RANGE THEORY (CRT)"}
 
 
 def alerts_on():
@@ -292,7 +348,7 @@ def outcomes_file():
     return os.environ.get("STRATEGY_OUTCOMES_FILE", "strategy_outcomes.jsonl")
 
 
-TF_SEC = {"SMART_TREND": 900, "VOLUME_BREAKOUT": 900, "VWAP_REVERSION": 300}
+TF_SEC = {"SMART_TREND": 900, "VOLUME_BREAKOUT": 900, "VWAP_REVERSION": 300, "CRT": 900}
 EXPIRE_SEC = 48 * 3600
 
 
