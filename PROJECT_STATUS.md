@@ -224,3 +224,5 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - CRT and VP own notifications/tones/Telegram MUTED by default (user request): they are still computed, logged, tracked and shown as the 'Extra strategies' info line in the unified alert/watch/diagnostics. `CRT_VP_ALERTS=1` brings the separate alerts back. All other alerts, tones and notifications unchanged. Tests 751 passed.
 
 - CRT and VP own notifications, tones and Telegram are ON again (user request, 12 Dec). `CRT_VP_ALERTS=0` mutes them; the 'Extra strategies' info line stays either way. Analysis only, never an entry.
+
+- Plain 'ICT SMC (manage)' notifications CANCELLED (user request, 12 Dec): market WATCH updates, STRATEGY CONFLICT / NO TRADE notice, daily-guard notice and plain unified cancel/warning lines are now screen-only (no phone notification, tone or Telegram). Kept: UNIFIED CONFIRMED, SETUP, REVERSAL WARNING / TRADE + / RESULT styled messages, SMC Prime / module / CRT / VP alerts and voice. `MANAGE_NOTIFY=1` restores them. Tests 752 passed.

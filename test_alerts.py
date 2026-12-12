@@ -315,3 +315,23 @@ def test_every_entry_signal_is_saved_and_copied_for_an_ai_review(tmp_path):
         os.environ.pop("REVIEW_COPY", None)
         if saved[2] is not None:
             os.environ["REVIEW_COPY"] = saved[2]
+
+
+def test_plain_manage_notifications_are_cancelled_but_styled_ones_and_entries_stay(monkeypatch):
+    import ict_alerts as ia
+    calls = []
+    monkeypatch.setattr(ia.shutil, "which", lambda c: "/bin/" + c)
+    monkeypatch.setattr(ia.subprocess, "run", lambda cmd, **k: calls.append(cmd))
+    monkeypatch.delenv("MANAGE_NOTIFY", raising=False)
+    monkeypatch.delenv("INFO_NOTIFY", raising=False)
+    ia.notify("[MARKET ANALYSIS] XAUUSD WATCH x", alert=True)                       # watch update: no title emoji, no side -> "ICT SMC (manage)"
+    ia.notify("KENAN TRADER AI - [STRATEGY CONFLICT] [NO TRADE] x", alert=True)
+    assert not [c for c in calls if c[0] == "termux-notification"]
+    ia.notify("REVERSAL WARNING: move the stop", alert=True)                         # styled management warning keeps its notification
+    ia.notify("[UNIFIED CONFIRMED BUY] x", entry=True, side="buy")
+    ia.notify("setup watch", alert=True, side="sell")                                # SETUP alert keeps its notification
+    assert len([c for c in calls if c[0] == "termux-notification"]) == 3
+    calls.clear()
+    monkeypatch.setenv("MANAGE_NOTIFY", "1")
+    ia.notify("[MARKET ANALYSIS] XAUUSD WATCH x", alert=True)
+    assert any(c[0] == "termux-notification" and "ICT SMC (manage)" in c for c in calls)

@@ -1104,6 +1104,8 @@ def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=
     the same tone as an entry (MANAGE_SOUND=0 makes it silent); plain info messages stay silent."""
     emoji, ansi, led = style_for(text, side)
     print(f"{ansi}{text}\033[0m" if ansi else text, flush=True)
+    if alert and not entry and not side and not emoji and os.environ.get("MANAGE_NOTIFY", "0") != "1":
+        alert = False        # the plain "ICT SMC (manage)" notifications are cancelled (user request): screen only, no tone, no phone notification, no Telegram. MANAGE_NOTIFY=1 restores them
     if not entry and not alert and os.environ.get("INFO_NOTIFY") != "1":
         return  # info messages stay in the Termux screen only: no phone notification, no sound
     if emoji:
