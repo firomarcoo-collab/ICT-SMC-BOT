@@ -560,6 +560,14 @@ def _concept_line(market, side, now_ts):
         return "Concepts: unavailable"
 
 
+def _ideas_line(market, side, now_ts):
+    try:
+        import trend_strategies
+        return trend_strategies.ideas_line(market, side, now_ts)
+    except Exception:                                              # noqa: BLE001
+        return "Extra strategies: unavailable"
+
+
 def format_alert(res, digits=2, now_ts=None):
     m, votes = res["main"], res["votes"]
     zs = [m["entry"]] + [v["entry"] for v in votes.values()]
@@ -594,6 +602,7 @@ def format_alert(res, digits=2, now_ts=None):
         f"Confirmation: {rep.get('confirm') or '-'}", "",
         f"Fibonacci: {res.get('fib', '-')}",
         _concept_line(res["market"], side, now_ts),
+        _ideas_line(res["market"], side, now_ts),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
         f"Signal time: {_utc(now_ts)}",
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
@@ -771,6 +780,7 @@ def gold_watch(market, now_ts, d=None):
                     ("body break / FVG-OB retest", bool(ck.get("bos_mss") and ck.get("fvg_ob") and ck.get("retest"))),
                     ("closed confirmation candle", bool(ck.get("confirm")))]
             lines.append(f"Confluence {sum(1 for _, ok in four if ok)}/4: " + ", ".join(("OK " if ok else "MISSING ") + n for n, ok in four))
+            lines.append(_ideas_line(market, m["side"], now_ts))
         if not res["decision"].startswith("CONFIRMED"):
             lines.append("Missing / blocking: " + ("; ".join((res.get("reasons") or ["nothing recorded"])[:3])))
         lines.append("Only [UNIFIED CONFIRMED BUY/SELL] is an entry.")
@@ -1137,6 +1147,7 @@ def board(now_ts=None, markets_all=None):
         except Exception:                                              # noqa: BLE001
             pass
         lines.append("  " + _concept_line(m, r["side"], now_ts))
+        lines.append("  " + _ideas_line(m, r["side"], now_ts))
         if r.get("setup"):
             lines.append("  State: SETUP (score 70 to below the threshold: watch only, no entry signal)")
         cd = in_cooldown(d, m, now_ts)

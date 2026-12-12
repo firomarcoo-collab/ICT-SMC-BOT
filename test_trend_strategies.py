@@ -319,3 +319,32 @@ def test_vp_needs_both_the_exit_and_the_return_and_volume():
 
 def test_vp_is_part_of_scan_and_the_names():
     assert "VP" in ts.NAMES and ts.TF_SEC["VP"] == 900
+
+
+# ---- CRT / VP merged into the unified view as information only ---------------------------------------------------------------------------
+def _log_idea(strategy, side, bar_time, vetoes=None, market="XAUUSD"):
+    import json
+    with open(ts.log_file(), "a") as f:
+        f.write(json.dumps({"market": market, "strategy": strategy, "side": side, "bar_time": str(bar_time), "vetoes": vetoes or []}) + "\n")
+
+
+def test_ideas_line_shows_aligned_and_against_and_ignores_old_or_vetoed(tmp_path):
+    now = int((T0 + dt.timedelta(hours=10)).timestamp())
+    _log_idea("CRT", "sell", T0 + dt.timedelta(hours=9, minutes=30))                   # candle closed 15 min ago
+    _log_idea("VP", "buy", T0 + dt.timedelta(hours=9, minutes=15))                     # closed 30 min ago
+    _log_idea("VP", "sell", T0 + dt.timedelta(hours=9, minutes=45), vetoes=["R:R"])    # vetoed: never shown
+    _log_idea("CRT", "buy", T0 + dt.timedelta(hours=1))                                # far too old
+    _log_idea("CRT", "buy", T0 + dt.timedelta(hours=9, minutes=40), market="US30")     # another market
+    ideas = ts.latest_ideas("XAUUSD", now)
+    assert set(ideas) == {"CRT", "VP"} and ideas["CRT"]["side"] == "sell" and ideas["VP"]["side"] == "buy"
+    line = ts.ideas_line("XAUUSD", "SELL", now)
+    assert "CRT SELL aligned" in line and "VP BUY AGAINST" in line and "not in the score" in line
+    assert "no recent idea" in ts.ideas_line("NAS100", "buy", now)
+
+
+def test_ideas_line_never_raises_and_the_unified_alert_carries_it(tmp_path):
+    import unified_engine as ue
+    assert "no recent idea" in ue._ideas_line("XAUUSD", "buy", 0)
+    assert "Extra strategies" in ue._ideas_line("XAUUSD", "sell", int(T0.timestamp()))
+    import inspect
+    assert "_ideas_line(res[\"market\"], side, now_ts)" in inspect.getsource(ue.format_alert)

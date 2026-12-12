@@ -218,3 +218,5 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - VP (Volume Profile value-area return to POC) added as the 5th SHADOW strategy in `trend_strategies.py`; candle volume only (approximate), no volume = no verdict. Not measured on real results.
 
 - CRT and VP analysis alerts now have their own classes (`CRT_ANALYSIS`, `VP_ANALYSIS`): high-priority notification, own vibration pattern, notification sound, Telegram, Arabic text; no spoken voice (SMC Prime only). Still analysis only, tests 749 passed.
+
+- CRT and VP merged into the unified view as INFORMATION ONLY: one line 'Extra strategies (analysis, not in the score): CRT SELL aligned | VP BUY AGAINST' in the UNIFIED CONFIRMED alert, the market watch and the diagnostics (`trend_strategies.latest_ideas` / `ideas_line`; CRT idea valid 2 h, VP 1 h, vetoed ideas never shown). They do not change the score, the confirmation or any veto; promotion needs 30+ resolved outcomes.

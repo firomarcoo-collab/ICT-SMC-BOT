@@ -399,6 +399,37 @@ def format_analysis(ev, digits=2):
             "Analysis from one strategy that has no measured results yet. Do not place an order from this message; wait for the unified CONFIRMED BUY/SELL. Signal only.")
 
 
+IDEA_MAX_AGE = {"CRT": 2 * 3600, "VP": 3600}                       # how long a CRT / VP idea is still worth showing next to a unified decision (seconds)
+
+
+def latest_ideas(market, now_ts):
+    """The newest un-vetoed CRT and VP shadow idea of this market that is still recent: {'CRT': {'side','age_min'}, ...}. Read-only, never raises."""
+    from datetime import datetime
+    out = {}
+    try:
+        for r in _rows(log_file())[-600:]:
+            k = r.get("strategy")
+            if r.get("market") != market or k not in IDEA_MAX_AGE or r.get("vetoes"):
+                continue
+            t = datetime.fromisoformat(r["bar_time"]).timestamp() + TF_SEC.get(k, 900)       # candle closed
+            age = now_ts - t
+            if 0 <= age <= IDEA_MAX_AGE[k] and (k not in out or age < out[k]["age"]):
+                out[k] = {"side": r["side"], "age": age, "age_min": int(age // 60)}
+    except Exception:                                              # noqa: BLE001
+        return {}
+    return out
+
+
+def ideas_line(market, side, now_ts):
+    """One information line for the unified alert / watch / diagnostics. NOT counted in the score and cannot confirm or veto anything (like the Pulse role)."""
+    ideas = latest_ideas(market, now_ts)
+    if not ideas:
+        return "Extra strategies (CRT, Volume Profile; analysis, not in the score): no recent idea"
+    want = "buy" if str(side).lower() in ("buy", "long") else "sell"
+    parts = [f"{k} {v['side'].upper()} {'aligned' if v['side'] == want else 'AGAINST'} ({v['age_min']} min ago)" for k, v in sorted(ideas.items())]
+    return "Extra strategies (analysis, not in the score): " + " | ".join(parts)
+
+
 # ---------------------------------------------------------------- outcome tracking (to MEASURE the shadow strategies) --------------------------------
 def outcomes_file():
     return os.environ.get("STRATEGY_OUTCOMES_FILE", "strategy_outcomes.jsonl")
