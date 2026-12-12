@@ -220,3 +220,5 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - CRT and VP analysis alerts now have their own classes (`CRT_ANALYSIS`, `VP_ANALYSIS`): high-priority notification, own vibration pattern, notification sound, Telegram, Arabic text; no spoken voice (SMC Prime only). Still analysis only, tests 749 passed.
 
 - CRT and VP merged into the unified view as INFORMATION ONLY: one line 'Extra strategies (analysis, not in the score): CRT SELL aligned | VP BUY AGAINST' in the UNIFIED CONFIRMED alert, the market watch and the diagnostics (`trend_strategies.latest_ideas` / `ideas_line`; CRT idea valid 2 h, VP 1 h, vetoed ideas never shown). They do not change the score, the confirmation or any veto; promotion needs 30+ resolved outcomes.
+
+- CRT and VP own notifications/tones/Telegram MUTED by default (user request): they are still computed, logged, tracked and shown as the 'Extra strategies' info line in the unified alert/watch/diagnostics. `CRT_VP_ALERTS=1` brings the separate alerts back. All other alerts, tones and notifications unchanged. Tests 751 passed.

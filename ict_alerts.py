@@ -849,6 +849,8 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
             trend_strategies.track(market, _cd["m5"], now_ts)          # measures every un-vetoed shadow setup (TP1 first or stop first)
             if trend_strategies.alerts_on() and not unified_engine._guard(unified_engine._load(), market, now_ts):
                 for _ev in _new:
+                    if _ev["strategy"] in ("CRT", "VP") and os.environ.get("CRT_VP_ALERTS", "0") != "1":
+                        continue                                  # CRT / VP: no own notification, tone or Telegram (CRT_VP_ALERTS=1 brings them back); shown as an info line only
                     if not _ev["vetoes"] and (now_ts - int(_ev["bar_time"].timestamp()) < 1800):      # passed every veto and is still fresh
                         _txt = trend_strategies.format_analysis(_ev, inst.get("digits", 2))
                         print(f"[strategy analysis] {name} {_ev['strategy']} {_ev['side']}", flush=True)
