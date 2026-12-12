@@ -278,12 +278,15 @@ def deliver(cls, text, sid=None, quiet=False):
     if path:
         tap = ["--action", f"termux-open {path}"]       # tapping the notification opens the complete text with its explanation
     loud = not quiet
-    run(["termux-notification", "--title", f"{spec['emoji']} {title}", "--content", shown,
-         "--priority", "high" if loud else "low", "--id", f"kenan-{cls}"] + (["--vibrate", spec["vibrate"]] if loud else []) + tap
-        + (["--sound"] if loud and (cls.endswith(("SIGNAL", "CONFIRMED")) or cls in ("CRT_ANALYSIS", "VP_ANALYSIS")) and os.environ.get("SIGNAL_SOUND", "1") != "0" else [])
-        + (decisions.button_args(sid) if loud and sid and cls in DECISION_CLASSES else []))
-    if cls.startswith("SMC") and os.environ.get("ALERT_VOICE", "1") != "0":     # the spoken voice belongs to SMC Prime only
-        run(["termux-tts-speak", "-l", "ar", AR[cls][1]] if ar else ["termux-tts-speak", spec["voice"]])
+    import alert_backend
+    if alert_backend.active() and alert_backend.emit(
+            cls, f"{spec['emoji']} {title}", shown, priority="high" if loud else "low", vibrate=spec["vibrate"] if loud else "",
+            sound=bool(loud and (cls.endswith(("SIGNAL", "CONFIRMED")) or cls in ("CRT_ANALYSIS", "VP_ANALYSIS")) and os.environ.get("SIGNAL_SOUND", "1") != "0"),
+            speak=((AR[cls][1] if ar else spec["voice"]) if cls.startswith("SMC") and os.environ.get("ALERT_VOICE", "1") != "0" else ""),
+            open_text=text, buttons=(["ENTER", "WAIT", "IGNORE"] if loud and sid and cls in DECISION_CLASSES else []), tap_id=sid or cls):
+        started.append("app")                                   # the Android app posted it: no termux-* command
+    else:
+        _termux_deliver(cls, spec, title, shown, sid, quiet, loud, ar, run, tap, started)
     try:
         import telegram_alerts                                  # the same alert in Telegram (preparatory ones are labelled)
         sent = telegram_alerts.send_class("ZONE_INFO" if quiet else cls, text)
@@ -292,3 +295,12 @@ def deliver(cls, text, sid=None, quiet=False):
     except Exception:                                           # noqa: BLE001
         pass
     return started
+
+
+def _termux_deliver(cls, spec, title, shown, sid, quiet, loud, ar, run, tap, started):
+    run(["termux-notification", "--title", f"{spec['emoji']} {title}", "--content", shown,
+         "--priority", "high" if loud else "low", "--id", f"kenan-{cls}"] + (["--vibrate", spec["vibrate"]] if loud else []) + tap
+        + (["--sound"] if loud and (cls.endswith(("SIGNAL", "CONFIRMED")) or cls in ("CRT_ANALYSIS", "VP_ANALYSIS")) and os.environ.get("SIGNAL_SOUND", "1") != "0" else [])
+        + (decisions.button_args(sid) if loud and sid and cls in DECISION_CLASSES else []))
+    if cls.startswith("SMC") and os.environ.get("ALERT_VOICE", "1") != "0":     # the spoken voice belongs to SMC Prime only
+        run(["termux-tts-speak", "-l", "ar", AR[cls][1]] if ar else ["termux-tts-speak", spec["voice"]])

@@ -1111,6 +1111,19 @@ def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=
     if emoji:
         text = f"{emoji} {text}"
     loud = entry or (alert and os.environ.get("MANAGE_SOUND", "1") != "0")
+    import alert_backend
+    if alert_backend.active():                                        # the Android app delivers it (notification, tone, buttons); no termux-* command
+        arabic_ = alert_classes.arabic()
+        title_ = (("ICT SMC" if entry else "ICT SMC (manage)" if alert else "ICT SMC (info)") if not arabic_ else
+                  ("إشارة دخول" if entry else "إدارة الصفقة" if alert else "معلومة"))
+        if side:
+            title_ = f"{emoji} {side.upper()} - ICT SMC"
+        elif emoji:
+            title_ = f"{emoji} {text.split(chr(10))[0].split(':')[0].replace(emoji + ' ', '')}"
+        if alert_backend.emit("ENTRY" if entry else "MANAGE" if alert else "INFO", title_, text, priority="high" if entry or alert else "low",
+                              sound=bool(loud), buttons=(["ENTER", "WAIT", "IGNORE"] if decision_id else []), tap_id=str(decision_id or "")):
+            _telegram_send(text, tg_text, entry or alert)
+            return
     sound = sound_path() if loud and shutil.which("termux-media-player") else None
     if shutil.which("termux-notification"):
         arabic = alert_classes.arabic()
@@ -1139,12 +1152,16 @@ def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=
             subprocess.run(["termux-media-player", "play", sound], timeout=10)
         except Exception:
             log.exception("termux-media-player failed")
+    _telegram_send(text, tg_text, entry or alert)
+
+
+def _telegram_send(text, tg_text, loud):
     token = os.environ.get("TELEGRAM_TOKEN")
     chat = os.environ.get("TELEGRAM_CHAT_ID")
     if token and chat:
         try:
             fields = {"chat_id": chat, "text": tg_text or text}
-            if not (entry or alert):
+            if not loud:
                 fields["disable_notification"] = "true"  # no sound on the Telegram side either
             body = urllib.parse.urlencode(fields).encode()
             urllib.request.urlopen(
