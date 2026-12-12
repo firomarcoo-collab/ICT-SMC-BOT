@@ -741,3 +741,9 @@ Order Flow Pulse (an estimate from candle volume / range, never real order flow)
 
 ## Android app (in progress, all free)
 Step 1 done: `alert_backend.py` (pluggable delivery; Termux unchanged). Plan: Kotlin app + Chaquopy runs this same bot in a foreground service, native notifications with the same tones/vibrations, ON/OFF switch, signals panel, GitHub Actions builds the APK (sideload, no Google Play). Signals only, no orders.
+
+### Build and install the Android app (free)
+1. On GitHub open the repository, tab **Actions**, workflow **Build Android APK**, **Run workflow** on branch `kenan-v2` (also runs when `android/` or a `.py` file changes).
+2. When it is green, open the run and download the artifact **KenanTraderAI-debug-apk** (a zip with `app-debug.apk`).
+3. On the phone allow installing from the browser/Files app and install it. Open it, allow notifications, tap the battery button and choose "unrestricted", fill the optional fields, tap **تفعيل**.
+Stop the Termux copy of the bot first: two copies would double every alert. Signals only; the app never trades.
