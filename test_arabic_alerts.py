@@ -100,4 +100,4 @@ def test_crt_and_vp_alerts_have_their_own_tone_vibration_notification_and_no_voi
 def test_ict_alerts_routes_crt_and_vp_to_their_classes():
     src = open("ict_alerts.py").read()
     assert '"CRT": "CRT_ANALYSIS"' in src and '"VP": "VP_ANALYSIS"' in src
-    assert 'os.environ.get("CRT_VP_ALERTS", "0") != "1"' in src          # muted by default: no own notification / tone / Telegram for CRT and VP
+    assert 'os.environ.get("CRT_VP_ALERTS", "1") == "0"' in src          # on by default; CRT_VP_ALERTS=0 mutes them
