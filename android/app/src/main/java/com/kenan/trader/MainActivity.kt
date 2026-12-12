@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,71 +15,304 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** One screen: ON/OFF switch, the few settings, and the latest alerts. The app only shows signals; it never places an order. */
+/**
+ * Three pages (Home, Signals, Settings) in a dark green style. Every number on screen comes from the bot itself (its feeds and its journal);
+ * nothing is invented, and a small journal is labelled as too small to judge. The app only shows signals: it never places an order.
+ */
 class MainActivity : Activity() {
+    private val BG = 0xFF0B1220.toInt()
+    private val CARD = 0xFF111A2B.toInt()
+    private val LINE = 0xFF1F3A33.toInt()
+    private val GREEN = 0xFF19C37D.toInt()
+    private val RED = 0xFFE05C5C.toInt()
+    private val GOLD = 0xFFE0B04C.toInt()
+    private val TEXT = 0xFFFFFFFF.toInt()
+    private val MUTED = 0xFF8A94A6.toInt()
+
     private lateinit var prefs: SharedPreferences
-    private lateinit var status: TextView
-    private lateinit var feed: TextView
-    private lateinit var toggle: Button
-    private val fields = LinkedHashMap<String, EditText>()
     private val handler = Handler(Looper.getMainLooper())
+    private val pages = ArrayList<View>()
+    private val navs = ArrayList<TextView>()
+    private val fields = LinkedHashMap<String, EditText>()
+
+    private lateinit var greeting: TextView
+    private lateinit var statusPill: TextView
+    private lateinit var toggle: Button
+    private lateinit var perf: LinearLayout
+    private lateinit var marketsRow: LinearLayout
+    private lateinit var signalsBox: LinearLayout
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun shape(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun tv(text: String, size: Float, color: Int = TEXT, bold: Boolean = false) = TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun card(stroke: Int = LINE): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = shape(CARD, 20, stroke)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, dp(8)) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("kenan", Context.MODE_PRIVATE)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
 
-        root.addView(TextView(this).apply { text = "Kenan Trader AI"; textSize = 24f; gravity = Gravity.CENTER })
-        root.addView(TextView(this).apply {
-            text = "إشارات فقط. لا ينفّذ التطبيق أي صفقة ولا يضع أوامر. الدخول عند [UNIFIED CONFIRMED] فقط، وبقرارك في MT5."
-            textSize = 13f
-        })
-        status = TextView(this).apply { textSize = 16f; setPadding(0, pad, 0, pad) }
-        root.addView(status)
-        toggle = Button(this).apply { setOnClickListener { onToggle() } }
-        root.addView(toggle)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(10))
+        }
+        header.addView(tv("Kenan Trader AI", 24f, TEXT, true))
+        header.addView(tv("إشارات SMC / ICT للذهب والمؤشرات والكريبتو", 12f, MUTED))
+        root.addView(header)
 
-        addField(root, "SYMBOLS", "الأسواق (مثال: XAUUSD,US100,US30,BTCUSD) - فارغ = الافتراضي", "")
-        addField(root, "TELEGRAM_TOKEN", "Telegram bot token (اختياري)", "")
-        addField(root, "TELEGRAM_CHAT_ID", "Telegram chat id (اختياري)", "")
-        addField(root, "TWELVEDATA_API_KEY", "Twelve Data key (اختياري، مجاني)", "")
-        addField(root, "ALERT_LANG", "لغة التنبيهات: ar أو en", "en")
+        val body = FrameLayout(this)
+        pages.add(buildHome())
+        pages.add(buildSignals())
+        pages.add(buildSettings())
+        pages.forEach { body.addView(it) }
+        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        root.addView(Button(this).apply {
-            text = "السماح بالعمل في الخلفية (تحسين البطارية)"
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(CARD)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        listOf("🏠\nالرئيسية", "🔔\nالإشارات", "⚙️\nالإعدادات").forEachIndexed { i, label ->
+            val t = tv(label, 12f, MUTED).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                setOnClickListener { show(i) }
+            }
+            navs.add(t)
+            nav.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+        root.addView(nav)
+        setContentView(root)
+        show(0)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    private fun show(i: Int) {
+        pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
+        navs.forEachIndexed { k, t ->
+            t.setTextColor(if (k == i) GREEN else MUTED)
+            t.background = if (k == i) shape(0xFF123127.toInt(), 18) else null
+        }
+    }
+
+    private fun scroll(content: View): ScrollView = ScrollView(this).apply {
+        isFillViewport = true
+        setPadding(dp(16), 0, dp(16), dp(8))
+        addView(content)
+    }
+
+    // ------------------------------------------------------------------------------ Home
+    private fun buildHome(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val top = card(GREEN)
+        greeting = tv("", 20f, TEXT, true)
+        top.addView(greeting)
+        top.addView(tv("إشارات فقط. لا ينفّذ التطبيق أي صفقة ولا يضع أوامر. الدخول عند [UNIFIED CONFIRMED] فقط وبقرارك في MT5.", 12f, MUTED))
+        statusPill = tv("", 13f, GREEN, true).apply { setPadding(0, dp(10), 0, dp(6)) }
+        top.addView(statusPill)
+        toggle = Button(this).apply {
+            setTextColor(0xFF04140D.toInt())
+            background = shape(GREEN, 14)
+            setOnClickListener { onToggle() }
+        }
+        top.addView(toggle)
+        col.addView(top)
+
+        perf = card(GREEN)
+        col.addView(perf)
+
+        col.addView(tv("نظرة عامة على السوق", 18f, TEXT, true).apply { setPadding(dp(4), dp(10), 0, dp(2)) })
+        marketsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(marketsRow) })
+        return scroll(col)
+    }
+
+    private fun stat(value: String, label: String, color: Int = TEXT): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(tv(value, 22f, color, true).apply { gravity = Gravity.CENTER })
+        addView(tv(label, 11f, MUTED).apply { gravity = Gravity.CENTER })
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    }
+
+    private fun snapshot(): JSONObject? = try {
+        JSONObject(File(File(filesDir, "bot"), "app_snapshot.json").readText())
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun renderPerf(s: JSONObject?) {
+        perf.removeAllViews()
+        perf.addView(tv("الأداء المقاس من سجل البوت", 16f, TEXT, true))
+        val st = s?.optJSONObject("stats")
+        if (st == null || st.optInt("trades") == 0) {
+            perf.addView(tv("لا توجد صفقات مسجلة بعد. لن تظهر نسبة نجاح قبل أن يسجّل البوت صفقات حقيقية.", 13f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+            return
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, dp(6)) }
+        row.addView(stat("${st.optInt("wins")}W / ${st.optInt("losses")}L", "السجل", GOLD))
+        row.addView(stat(String.format(Locale.US, "%+.1fR", st.optDouble("total_r")), "إجمالي R", if (st.optDouble("total_r") >= 0) GREEN else RED))
+        row.addView(stat(String.format(Locale.US, "%.0f%%", st.optDouble("win_rate")), "نسبة الربح", GREEN))
+        perf.addView(row)
+        if (!st.optBoolean("enough")) {
+            perf.addView(tv("العينة صغيرة (${st.optInt("trades")} من ${st.optInt("min_sample")} صفقة): الأرقام لا تصلح للحكم على الاستراتيجية.", 12f, GOLD))
+        }
+    }
+
+    private fun renderMarkets(s: JSONObject?) {
+        marketsRow.removeAllViews()
+        val prices = s?.optJSONObject("prices")
+        if (prices == null || prices.length() == 0) {
+            marketsRow.addView(tv("بانتظار أول فحص للأسواق بعد التفعيل...", 13f, MUTED).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) })
+            return
+        }
+        val fmt = SimpleDateFormat("HH:mm", Locale.US)
+        val keys = prices.keys().asSequence().toList().sorted()
+        for (k in keys) {
+            val p = prices.getJSONObject(k)
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = shape(CARD, 18, LINE)
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                layoutParams = LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) }
+            }
+            c.addView(tv(k, 15f, TEXT, true))
+            val price = p.optDouble("price")
+            c.addView(tv(if (price >= 1000) String.format(Locale.US, "%.2f", price) else String.format(Locale.US, "%.5f", price).trimEnd('0').trimEnd('.'), 20f, TEXT, true))
+            if (p.isNull("change_pct")) {
+                c.addView(tv("التغير 24س: غير متوفر", 11f, MUTED))
+            } else {
+                val ch = p.optDouble("change_pct")
+                c.addView(tv(String.format(Locale.US, "%+.2f%%", ch), 14f, if (ch >= 0) GREEN else RED, true))
+            }
+            c.addView(tv("آخر شمعة مغلقة " + fmt.format(Date(p.optLong("ts") * 1000)), 10f, MUTED))
+            marketsRow.addView(c)
+        }
+    }
+
+    // ------------------------------------------------------------------------------ Signals
+    private fun buildSignals(): View {
+        signalsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        return scroll(signalsBox)
+    }
+
+    private fun renderSignals() {
+        signalsBox.removeAllViews()
+        val err = File(filesDir, "bot_error.txt")
+        if (err.exists()) {
+            val c = card(RED)
+            c.addView(tv("خطأ في تشغيل البوت", 14f, RED, true))
+            c.addView(tv(err.readText().take(500), 11f, MUTED))
+            signalsBox.addView(c)
+        }
+        val f = File(filesDir, "feed.jsonl")
+        val lines = if (f.exists()) f.readLines().takeLast(40).reversed() else emptyList()
+        if (lines.isEmpty()) {
+            signalsBox.addView(tv("لا توجد تنبيهات بعد.", 14f, MUTED).apply { setPadding(dp(4), dp(16), dp(4), 0) })
+            return
+        }
+        val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+        for (line in lines) {
+            try {
+                val o = JSONObject(line)
+                val title = o.getString("title")
+                val color = when {
+                    title.contains("BUY") -> GREEN
+                    title.contains("SELL") -> RED
+                    else -> LINE
+                }
+                val c = card(color)
+                c.addView(tv(title, 15f, TEXT, true))
+                c.addView(tv(fmt.format(Date(o.getLong("t"))), 11f, MUTED))
+                val sum = o.optString("summary")
+                if (sum.isNotEmpty()) c.addView(tv(sum, 14f, GOLD, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+                c.addView(tv(o.getString("text").lineSequence().take(8).joinToString("\n"), 12f, MUTED))
+                signalsBox.addView(c)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------ Settings
+    private fun buildSettings(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val c = card()
+        c.addView(tv("الإعدادات (كلها اختيارية)", 16f, TEXT, true))
+        addField(c, "SYMBOLS", "الأسواق، مثال: XAUUSD,US100,US30,BTCUSD (فارغ = الافتراضي)", "")
+        addField(c, "TELEGRAM_TOKEN", "Telegram bot token", "")
+        addField(c, "TELEGRAM_CHAT_ID", "Telegram chat id", "")
+        addField(c, "TWELVEDATA_API_KEY", "مفتاح Twelve Data المجاني", "")
+        addField(c, "ALERT_LANG", "لغة التنبيهات: ar أو en", "en")
+        c.addView(tv("تُحفظ الإعدادات عند الضغط على «تفعيل». أوقف البوت ثم فعّله ليأخذ التغيير.", 11f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        col.addView(c)
+
+        val b = card()
+        b.addView(tv("العمل في الخلفية", 16f, TEXT, true))
+        b.addView(tv("اختر «بلا قيود» لهذا التطبيق حتى لا يوقفه النظام لتوفير البطارية.", 12f, MUTED))
+        b.addView(Button(this).apply {
+            text = "فتح إعدادات البطارية"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:$packageName")))
             }
         })
-        root.addView(TextView(this).apply { text = "آخر التنبيهات"; textSize = 18f; setPadding(0, pad, 0, 0) })
-        feed = TextView(this).apply { textSize = 13f }
-        root.addView(feed)
-
-        setContentView(ScrollView(this).apply { addView(root) })
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        col.addView(b)
+        return scroll(col)
     }
 
-    private fun addField(root: LinearLayout, key: String, hint: String, def: String) {
+    private fun addField(parent: LinearLayout, key: String, hint: String, def: String) {
         val e = EditText(this).apply {
             this.hint = hint
             setText(prefs.getString(key, def))
             inputType = InputType.TYPE_CLASS_TEXT
-            textSize = 14f
+            textSize = 13f
+            setTextColor(TEXT)
+            setHintTextColor(MUTED)
+            background = shape(0xFF0E1626.toInt(), 12, LINE)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
         }
         fields[key] = e
-        root.addView(e)
+        parent.addView(e)
     }
 
     private fun env(): String {
@@ -95,33 +330,25 @@ class MainActivity : Activity() {
             startService(Intent(this, BotService::class.java).setAction(BotService.ACTION_STOP))
             prefs.edit().putBoolean("running", false).apply()
         } else {
-            val i = Intent(this, BotService::class.java).putExtra("env", env())
-            startForegroundService(i)
+            startForegroundService(Intent(this, BotService::class.java).putExtra("env", env()))
             prefs.edit().putBoolean("running", true).apply()
         }
         refresh()
     }
 
+    // ------------------------------------------------------------------------------ refresh
     private fun refresh() {
         val running = prefs.getBoolean("running", false)
-        status.text = if (running) "الحالة: يعمل ويراقب الأسواق" else "الحالة: متوقف"
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        greeting.text = if (h < 12) "صباح الخير" else "مساء الخير"
+        statusPill.text = if (running) "●  يعمل ويراقب الأسواق" else "●  متوقف"
+        statusPill.setTextColor(if (running) GREEN else GOLD)
         toggle.text = if (running) "إيقاف" else "تفعيل"
-        val err = File(filesDir, "bot_error.txt")
-        val sb = StringBuilder()
-        if (err.exists()) sb.append("خطأ في تشغيل البوت:\n").append(err.readText().take(400)).append("\n\n")
-        val f = File(filesDir, "feed.jsonl")
-        if (f.exists()) {
-            val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
-            f.readLines().takeLast(30).reversed().forEach { line ->
-                try {
-                    val o = JSONObject(line)
-                    sb.append(fmt.format(Date(o.getLong("t")))).append("  ").append(o.getString("title")).append("\n")
-                        .append(o.getString("text").lineSequence().take(4).joinToString("\n")).append("\n\n")
-                } catch (_: Exception) {
-                }
-            }
-        }
-        feed.text = if (sb.isEmpty()) "لا توجد تنبيهات بعد." else sb.toString()
+        toggle.background = shape(if (running) RED else GREEN, 14)
+        val s = snapshot()
+        renderPerf(s)
+        renderMarkets(s)
+        renderSignals()
     }
 
     private val ticker = object : Runnable {

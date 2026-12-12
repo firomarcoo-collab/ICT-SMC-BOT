@@ -845,6 +845,12 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
         if trend_strategies.enabled():
             _cd = {"m5": selective.closed_only(data["m5"], 300, now_ts), "m15": selective.closed_only(data["m15"], 900, now_ts),
                    "h4": selective.closed_only(data["h4"], 14400, now_ts)}
+            try:                                                      # the Android app's home screen: last price and the measured journal numbers
+                import app_snapshot
+                app_snapshot.record_price(market, _cd["m15"], now_ts)
+                app_snapshot.record_stats(os.environ.get("RESULTS_FILE", tracker.DEFAULT_CSV), now_ts)
+            except Exception:                                         # noqa: BLE001
+                pass
             _new = trend_strategies.log_new(trend_strategies.scan(market, _cd, now_ts, session_engine.status(market, now_ts).get("allowed")))
             trend_strategies.track(market, _cd["m5"], now_ts)          # measures every un-vetoed shadow setup (TP1 first or stop first)
             if trend_strategies.alerts_on() and not unified_engine._guard(unified_engine._load(), market, now_ts):

@@ -12,7 +12,7 @@
     <application
         android:name="com.chaquo.python.android.PyApplication"
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_menu_compass"
+        android:icon="@drawable/ic_launcher"
         android:label="Kenan Trader AI"
         android:theme="@android:style/Theme.Material.NoActionBar">
 

@@ -234,3 +234,5 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - Android APK: GitHub Actions build succeeded on kenan-v2 (arm64-v8a only; Chaquopy 16.0.0 / Python 3.12 has no 32-bit build). First failed run was the armeabi-v7a ABI. App behaviour on a real phone NOT tested yet.
 
 - Android notifications show the trade plan: `alert_backend.summary()` builds 'XAUUSD SELL | Entry a - b | SL x | TP1 y | TP2 z' from the real alert text (only fields that exist; module/watch alerts are prefixed 'ANALYSIS, not an entry'), shown as the collapsed notification line with the full text when expanded. Tests 759 passed.
+
+- Android app UI redesigned (dark green cards, bottom navigation Home / Signals / Settings, market cards with last price and 24 h change, notifications feed with the Entry/SL/TP line, own launcher icon). Inspired by the style of a reference app the user showed, with our own name/logo; NO copied branding and NO invented statistics: the performance card shows only the bot's own journal numbers and says 'sample too small' below 30 trades (`app_snapshot.py`, written by the bot each scan). Tests 762 passed. Compiled by GitHub Actions only.

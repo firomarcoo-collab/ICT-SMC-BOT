@@ -98,6 +98,7 @@ class Notifier(private val ctx: Context, private val speak: (String) -> Unit) {
             .put("t", System.currentTimeMillis())
             .put("title", o.optString("title"))
             .put("text", o.optString("content"))
+            .put("summary", o.optString("summary"))
         File(ctx.filesDir, "feed.jsonl").appendText(line.toString() + "\n")
     }
 }
