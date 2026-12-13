@@ -22,7 +22,8 @@ class Notifier(private val ctx: Context, private val speak: (String) -> Unit) {
             val high = o.optString("priority") == "high"
             val sound = o.optBoolean("sound")
             val vib = parsePattern(o.optString("vibrate"))
-            val channel = channelFor(high, sound, vib)
+            val confirmed = o.optString("kind") == "CONFIRMED"      // the approved entry [UNIFIED CONFIRMED]: its own chime
+            val channel = channelFor(high, sound || confirmed, vib, confirmed)
             val title = o.optString("title")
             val content = o.optString("content")
             val key = o.optString("id", title)
@@ -67,16 +68,17 @@ class Notifier(private val ctx: Context, private val speak: (String) -> Unit) {
     }
 
     /** One channel per (importance, tone, vibration pattern): Android keeps tone and vibration on the channel. */
-    private fun channelFor(high: Boolean, sound: Boolean, vib: LongArray?): String {
-        val id = "k_${if (high) "h" else "l"}_${if (sound) "s" else "q"}_${vib?.joinToString("-") ?: "none"}"
+    private fun channelFor(high: Boolean, sound: Boolean, vib: LongArray?, confirmed: Boolean = false): String {
+        val id = "k_${if (confirmed) "c" else if (high) "h" else "l"}_${if (sound) "s" else "q"}_${vib?.joinToString("-") ?: "none"}"
         if (nm.getNotificationChannel(id) == null) {
             val ch = NotificationChannel(
-                id, if (high) "Kenan alerts" else "Kenan info",
+                id, if (confirmed) "Kenan confirmed trade" else if (high) "Kenan alerts" else "Kenan info",
                 if (high) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW
             )
             if (sound) {
                 ch.setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    if (confirmed) android.net.Uri.parse("android.resource://" + ctx.packageName + "/" + R.raw.confirmed_trade)
+                    else RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
                 )
             } else {
@@ -99,6 +101,7 @@ class Notifier(private val ctx: Context, private val speak: (String) -> Unit) {
             .put("title", o.optString("title"))
             .put("text", o.optString("content"))
             .put("summary", o.optString("summary"))
+            .put("kind", o.optString("kind"))
         File(ctx.filesDir, "feed.jsonl").appendText(line.toString() + "\n")
     }
 }

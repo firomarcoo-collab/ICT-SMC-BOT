@@ -1131,8 +1131,9 @@ def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=
             title_ = f"{emoji} {side.upper()} - ICT SMC"
         elif emoji:
             title_ = f"{emoji} {text.split(chr(10))[0].split(':')[0].replace(emoji + ' ', '')}"
-        if alert_backend.emit("ENTRY" if entry else "MANAGE" if alert else "INFO", title_, text, priority="high" if entry or alert else "low",
-                              sound=bool(loud), buttons=(["ENTER", "WAIT", "IGNORE"] if decision_id else []), tap_id=str(decision_id or "")):
+        confirmed_ = bool(entry and "UNIFIED CONFIRMED" in text)         # the approved entry: its own tone and vibration in the app
+        if alert_backend.emit("CONFIRMED" if confirmed_ else "ENTRY" if entry else "MANAGE" if alert else "INFO", title_, text, priority="high" if entry or alert else "low",
+                              vibrate="700,150,700,150,1000" if confirmed_ else "", sound=bool(loud), buttons=(["ENTER", "WAIT", "IGNORE"] if decision_id else []), tap_id=str(decision_id or "")):
             _telegram_send(text, tg_text, entry or alert)
             return
     sound = sound_path() if loud and shutil.which("termux-media-player") else None

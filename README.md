@@ -766,3 +766,6 @@ Default `PROTOCOL_ENFORCE=0`: the block is shown and counted (`python validation
 
 ### Agreement counter
 Every UNIFIED CONFIRMED alert shows `Systems agreeing: N/M (names) | against: ...`: the voting engines plus the five extra strategies (CRT, Volume Profile, Smart Trend, Volume Breakout, VWAP) that have a recent un-vetoed idea. Information only: it never confirms, blocks or changes the score. A strategy will get a real vote only after its measured shadow results justify it (`python validation_report.py`, strategy outcomes).
+
+### Android app: confirmed-trade tone and plan
+A `[UNIFIED CONFIRMED]` entry reaches the app as kind `CONFIRMED`: its own three-note chime (`res/raw/confirmed_trade.wav`, a separate notification channel), a long vibration, and the collapsed notification shows `SYMBOL SIDE | Entry | SL | TP1 | TP2 | Grade | N/M agree`. In the Trades tab the card is gold, labelled "صفقة مؤكدة", with the protocol grade and the systems-agreeing line. Other alerts keep the default tone. (Android keeps a channel's tone: after updating, if the old tone persists, uninstall and reinstall the app.)

@@ -44,7 +44,7 @@ def test_notify_goes_to_the_app_and_keeps_the_cancelled_manage_rule(monkeypatch)
     calls, got = _spy(monkeypatch)
     monkeypatch.delenv("MANAGE_NOTIFY", raising=False)
     ia.notify("[UNIFIED CONFIRMED BUY] x", entry=True, side="buy", decision_id="d1")
-    assert got[-1]["kind"] == "ENTRY" and got[-1]["sound"] and got[-1]["buttons"] == ["ENTER", "WAIT", "IGNORE"] and not calls
+    assert got[-1]["kind"] == "CONFIRMED" and got[-1]["vibrate"] == "700,150,700,150,1000" and got[-1]["sound"] and got[-1]["buttons"] == ["ENTER", "WAIT", "IGNORE"] and not calls
     n = len(got)
     ia.notify("[MARKET ANALYSIS] XAUUSD WATCH", alert=True)                       # the plain (manage) notification stays cancelled
     assert len(got) == n
@@ -83,3 +83,15 @@ def test_summary_for_smc_style_lines_and_info_alerts_and_the_payload(monkeypatch
 def test_summary_marks_module_analysis_levels_as_not_an_entry():
     s = ab.summary("[MARKET ANALYSIS] [ANALYSIS ONLY] Not an entry instruction.\n- Reference level: 5\n- Hard SL: 6\n- TP1 4\n- TP2 3")
     assert s.startswith("ANALYSIS, not an entry: ") and "SL 6" in s
+
+
+def test_summary_adds_grade_and_agreement_and_confirmed_kind(monkeypatch):
+    txt = ("Symbol: XAUUSD\nDirection: BUY\nEntry Zone: 2000 - 2001\nHard Stop Loss: 1990\nTake Profit 1: 2020\nTake Profit 2: 2040\n"
+           "Systems agreeing: 5/9 (CRT, smc)\nPROTOCOL GRADE (observing only, nothing is blocked): A+ -> ACCEPT")
+    assert ab.summary(txt).endswith("| Grade A+ | 5/9 agree")
+
+
+def test_only_the_unified_confirmed_entry_gets_the_confirmed_kind(monkeypatch):
+    calls, got = _spy(monkeypatch)
+    ia.notify("[SMC PRIME BUY] something else", entry=True, side="buy")
+    assert got[-1]["kind"] == "ENTRY"

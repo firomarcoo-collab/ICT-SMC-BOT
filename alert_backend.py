@@ -32,8 +32,15 @@ def summary(text):
         parts.append(f"TP1 {got['tp1']}")
     if "tp2" in got:
         parts.append(f"TP2 {got['tp2']}")
+    extra = ""
+    g = re.search(r"^PROTOCOL GRADE[^:]*:\s*(A\+|B|REJECT)", t, re.M)
+    ag = re.search(r"^Systems agreeing:\s*(\d+/\d+)", t, re.M)
+    if g:
+        extra += f" | Grade {g.group(1)}"
+    if ag:
+        extra += f" | {ag.group(1)} agree"
     note = "ANALYSIS, not an entry: " if re.search(r"ANALYSIS ONLY|Not an entry|NOT an entry|watch only", t) else ""      # module / watch alerts are never presented as an entry
-    return note + head + " | ".join(parts)
+    return note + head + " | ".join(parts) + extra
 
 
 def register(fn):

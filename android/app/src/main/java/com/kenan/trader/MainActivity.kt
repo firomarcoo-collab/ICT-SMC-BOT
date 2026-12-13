@@ -326,12 +326,19 @@ class MainActivity : Activity() {
                     title.contains("SELL") -> RED
                     else -> LINE
                 }
-                val c = card(color)
+                val confirmed = o.optString("kind") == "CONFIRMED"
+                val c = card(if (confirmed) GOLD else color)
+                if (confirmed) c.addView(tv("صفقة مؤكدة", 12f, GOLD, true))
                 c.addView(tv(title, 15f, TEXT, true))
                 c.addView(tv(fmt.format(Date(o.getLong("t"))), 11f, MUTED))
                 val sum = o.optString("summary")
                 if (sum.isNotEmpty()) c.addView(tv(sum, 14f, GOLD, true).apply { setPadding(0, dp(6), 0, dp(4)) })
-                c.addView(tv(o.getString("text").lineSequence().take(8).joinToString("\n"), 12f, MUTED))
+                val all = o.getString("text").lineSequence().toList()
+                val grade = all.firstOrNull { it.startsWith("PROTOCOL GRADE") }
+                val agree = all.firstOrNull { it.startsWith("Systems agreeing") }
+                if (grade != null) c.addView(tv(grade.substringAfter("): ").substringBefore(" ->").let { "التقييم: $it" } + (if (grade.contains("observing")) "  (مراقبة فقط)" else ""), 13f, if (grade.contains("REJECT")) RED else GREEN, true))
+                if (agree != null) c.addView(tv(agree.replace(" (information, not in the score)", ""), 12f, TEXT))
+                c.addView(tv(all.take(8).joinToString("\n"), 12f, MUTED))
                 signalsBox.addView(c)
             } catch (_: Exception) {
             }
