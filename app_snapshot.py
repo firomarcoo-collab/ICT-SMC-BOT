@@ -56,7 +56,20 @@ def record_stats(results_csv, now_ts=None, min_interval=300):
         import journal
         rows = journal.load(journal.path_for(results_csv))
         m = journal.metrics(rows)
-        d["stats"] = {"trades": m["trades"], "wins": m["wins"], "losses": m["trades"] - m["wins"], "win_rate": round(m["win_rate"], 1),
+        wk = {"trades": 0, "wins": 0, "losses": 0, "total_r": 0.0}
+        from datetime import datetime, timezone
+        for r in rows:                                             # the last 7 days of the journal (time_utc is UTC, 'YYYY-MM-DD HH:MM')
+            try:
+                t = datetime.strptime(str(r.get("time_utc", ""))[:16], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp()
+                rr = float(r.get("R"))
+            except (ValueError, TypeError):
+                continue
+            if 0 <= now - t <= 7 * 86400:
+                wk["trades"] += 1
+                wk["wins"] += 1 if rr > 0 else 0
+                wk["losses"] += 1 if rr <= 0 else 0
+                wk["total_r"] = round(wk["total_r"] + rr, 2)
+        d["stats"] = {"week": wk, "trades": m["trades"], "wins": m["wins"], "losses": m["trades"] - m["wins"], "win_rate": round(m["win_rate"], 1),
                       "total_r": round(m["total_r"], 2), "enough": m["trades"] >= MIN_SAMPLE, "min_sample": MIN_SAMPLE, "ts": now}
         _save(d)
     except Exception:                                              # noqa: BLE001

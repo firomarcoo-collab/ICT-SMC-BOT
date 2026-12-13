@@ -47,3 +47,16 @@ def test_a_broken_snapshot_file_never_raises(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_SNAPSHOT_FILE", str(tmp_path / "no_such_dir" / "s.json"))
     snap.record_price("XAUUSD", bars(10), 1)
     snap.record_stats(str(tmp_path / "results.csv"), 1)
+
+
+def test_weekly_numbers_use_only_the_last_seven_days(tmp_path, monkeypatch):
+    import journal
+    monkeypatch.setenv("APP_SNAPSHOT_FILE", str(tmp_path / "s.json"))
+    res = str(tmp_path / "results.csv")
+    jp = journal.path_for(res)
+    now = int(dt.datetime(2026, 12, 13, 12, 0, tzinfo=dt.timezone.utc).timestamp())
+    for when, r in (("2026-12-12 09:00", 2.0), ("2026-12-10 09:00", -1.0), ("2026-11-20 09:00", 2.0), ("not a date", 1.0)):
+        journal.append(jp, {"time_utc": when, "R": r, "symbol": "XAUUSD"})
+    snap.record_stats(res, now)
+    w = json.load(open(tmp_path / "s.json"))["stats"]["week"]
+    assert w == {"trades": 2, "wins": 1, "losses": 1, "total_r": 1.0}

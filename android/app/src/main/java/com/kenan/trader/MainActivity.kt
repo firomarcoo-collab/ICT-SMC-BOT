@@ -57,6 +57,9 @@ class MainActivity : Activity() {
     private lateinit var perf: LinearLayout
     private lateinit var marketsRow: LinearLayout
     private lateinit var signalsBox: LinearLayout
+    private lateinit var weekly: LinearLayout
+    private lateinit var lotResult: TextView
+    private val lotFields = LinkedHashMap<String, EditText>()
     private lateinit var chartTitle: TextView
     private lateinit var chartChips: LinearLayout
     private lateinit var chartView: ChartView
@@ -121,6 +124,7 @@ class MainActivity : Activity() {
         pages.add(buildHome())
         pages.add(buildSignals())
         pages.add(buildChart())
+        pages.add(buildOffice())
         pages.add(buildSettings())
         pages.forEach { body.addView(it) }
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -130,7 +134,7 @@ class MainActivity : Activity() {
             setBackgroundColor(CARD)
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
-        listOf("🏠\nالرئيسية", "🔔\nالصفقات", "📈\nالشارت", "⚙️\nالإعدادات").forEachIndexed { i, label ->
+        listOf("🏠\nالرئيسية", "🔔\nالصفقات", "📈\nالشارت", "🧰\nالمكتب", "⚙️\nالإعدادات").forEachIndexed { i, label ->
             val t = tv(label, 12f, MUTED).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(4), dp(8), dp(4), dp(8))
@@ -179,6 +183,8 @@ class MainActivity : Activity() {
 
         perf = card(GREEN)
         col.addView(perf)
+        weekly = card(GOLD)
+        col.addView(weekly)
 
         col.addView(tv("نظرة عامة على السوق", 18f, TEXT, true).apply { setPadding(dp(4), dp(10), 0, dp(2)) })
         marketsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -216,6 +222,21 @@ class MainActivity : Activity() {
         if (!st.optBoolean("enough")) {
             perf.addView(tv("العينة صغيرة (${st.optInt("trades")} من ${st.optInt("min_sample")} صفقة): الأرقام لا تصلح للحكم على الاستراتيجية.", 12f, GOLD))
         }
+    }
+
+    private fun renderWeekly(s: JSONObject?) {
+        weekly.removeAllViews()
+        weekly.addView(tv("أسبوعك", 16f, TEXT, true))
+        val w = s?.optJSONObject("stats")?.optJSONObject("week")
+        if (w == null || w.optInt("trades") == 0) {
+            weekly.addView(tv("لا توجد صفقات مسجلة في آخر 7 أيام.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+            return
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(4)) }
+        row.addView(stat("${w.optInt("wins")}W / ${w.optInt("losses")}L", "آخر 7 أيام", GOLD))
+        row.addView(stat(String.format(Locale.US, "%+.1fR", w.optDouble("total_r")), "صافي R", if (w.optDouble("total_r") >= 0) GREEN else RED))
+        weekly.addView(row)
+        weekly.addView(tv("أرقام سجل البوت فقط، وعدد قليل من الصفقات لا يكفي للحكم.", 11f, MUTED))
     }
 
     private fun renderMarkets(s: JSONObject?) {
@@ -337,6 +358,79 @@ class MainActivity : Activity() {
         chartNote.text = "آخر ${vals.size} شمعة M15 مغلقة (نحو 24 ساعة) من بيانات البوت. للمعلومة فقط وليست إشارة."
     }
 
+    // ------------------------------------------------------------------------------ Office
+    private fun buildOffice(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val c = card(GREEN)
+        c.addView(tv("حاسبة حجم الصفقة", 16f, TEXT, true))
+        c.addView(tv("للمساعدة فقط. تحقق من حجم العقد وقيمة النقطة عند وسيطك قبل الاعتماد على النتيجة.", 11f, MUTED))
+        val num = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        for ((k, hint) in listOf("balance" to "رصيد الحساب", "risk" to "نسبة المخاطرة % (مثال 0.5)", "entry" to "سعر الدخول",
+                                 "sl" to "سعر الوقف", "value" to "قيمة تحرّك السعر بمقدار 1.00 لكل 1 لوت (من وسيطك، للذهب غالبًا 100)")) {
+            val e = EditText(this).apply {
+                this.hint = hint
+                inputType = num
+                textSize = 13f
+                setTextColor(TEXT)
+                setHintTextColor(MUTED)
+                setText(prefs.getString("lot_$k", if (k == "risk") "0.5" else ""))
+                background = shape(0xFF0E1626.toInt(), 12, LINE)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
+            }
+            lotFields[k] = e
+            c.addView(e)
+        }
+        c.addView(Button(this).apply {
+            text = "احسب"
+            setTextColor(0xFF04140D.toInt())
+            background = shape(GREEN, 14)
+            setOnClickListener { calcLot() }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(10), 0, 0) }
+        })
+        lotResult = tv("", 14f, GOLD, true).apply { setPadding(0, dp(10), 0, 0) }
+        c.addView(lotResult)
+        col.addView(c)
+
+        val k = card()
+        k.addView(tv("قائمة التحقق قبل أي دخول", 16f, TEXT, true))
+        for (item in listOf("السبريد الآن في MT5 ليس أوسع من المتوقع", "السعر لم يبتعد عن منطقة الدخول (لا تطارد)",
+                            "لا خبر عالي التأثير خلال 30 دقيقة", "الوقف والحجم مضبوطان قبل الضغط",
+                            "لا صفقة مفتوحة على نفس السوق أو سوق مرتبط به", "تنبيه UNIFIED CONFIRMED وصلاحيته لم تنتهِ")) {
+            k.addView(android.widget.CheckBox(this).apply { text = item; setTextColor(TEXT); textSize = 13f })
+        }
+        col.addView(k)
+
+        val r = card()
+        r.addView(tv("قواعد ثابتة", 16f, TEXT, true))
+        r.addView(tv("• إشارات فقط: التطبيق لا ينفّذ ولا يضع أوامر.\n• الدخول عند [UNIFIED CONFIRMED] فقط.\n• المخاطرة 1% أو أقل لكل صفقة، ولا تتجاوز 2%.\n• لا يُضمن ربح ولا نسبة نجاح.", 12f, MUTED))
+        col.addView(r)
+        return scroll(col)
+    }
+
+    private fun calcLot() {
+        val v = HashMap<String, Double>()
+        for ((k, e) in lotFields) {
+            val d = e.text.toString().trim().toDoubleOrNull()
+            prefs.edit().putString("lot_$k", e.text.toString().trim()).apply()
+            if (d == null || d <= 0.0) {
+                lotResult.text = "أدخل كل الحقول بأرقام صحيحة."
+                return
+            }
+            v[k] = d
+        }
+        val dist = Math.abs(v["entry"]!! - v["sl"]!!)
+        if (dist <= 0.0) {
+            lotResult.text = "سعر الوقف يساوي سعر الدخول."
+            return
+        }
+        val riskMoney = v["balance"]!! * v["risk"]!! / 100.0
+        val lot = Math.floor(riskMoney / (dist * v["value"]!!) * 100.0) / 100.0
+        val warn = if (v["risk"]!! > 2.0) "\nتنبيه: المخاطرة فوق 2% مرتفعة." else ""
+        lotResult.text = String.format(Locale.US, "المخاطرة: %.2f | مسافة الوقف: %.2f\nالحجم: %.2f لوت (مقرّب للأسفل)%s", riskMoney, dist, lot, warn) +
+            if (lot < 0.01) "\nالحجم أقل من 0.01: لا تدخل بهذا الوقف." else ""
+    }
+
     // ------------------------------------------------------------------------------ Settings
     private fun buildSettings(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -411,6 +505,7 @@ class MainActivity : Activity() {
         toggle.background = shape(if (running) RED else GREEN, 14)
         val s = snapshot()
         renderPerf(s)
+        renderWeekly(s)
         renderMarkets(s)
         renderSignals()
         renderChart(s)
