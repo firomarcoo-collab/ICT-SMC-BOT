@@ -399,7 +399,7 @@ def format_analysis(ev, digits=2):
             "Analysis from one strategy that has no measured results yet. Do not place an order from this message; wait for the unified CONFIRMED BUY/SELL. Signal only.")
 
 
-IDEA_MAX_AGE = {"CRT": 2 * 3600, "VP": 3600}                       # how long a CRT / VP idea is still worth showing next to a unified decision (seconds)
+IDEA_MAX_AGE = {"CRT": 2 * 3600, "VP": 3600, "SMART_TREND": 3600, "VOLUME_BREAKOUT": 3600, "VWAP_REVERSION": 1800}                       # how long a CRT / VP idea is still worth showing next to a unified decision (seconds)
 
 
 def latest_ideas(market, now_ts):
@@ -428,6 +428,19 @@ def ideas_line(market, side, now_ts):
     want = "buy" if str(side).lower() in ("buy", "long") else "sell"
     parts = [f"{k} {v['side'].upper()} {'aligned' if v['side'] == want else 'AGAINST'} ({v['age_min']} min ago)" for k, v in sorted(ideas.items())]
     return "Extra strategies (analysis, not in the score): " + " | ".join(parts)
+
+
+def agreement(market, side, votes, now_ts):
+    """Agreement counter across ALL systems for the alert: voting engines (unified votes) + the five extra strategies (recent, un-vetoed ideas).
+    Information only: it never confirms, blocks or changes the score. Returns (agree, total, text)."""
+    want = "buy" if str(side).lower() in ("buy", "long") else "sell"
+    voters = {k: str((v or {}).get("side", "")).lower() for k, v in (votes or {}).items()}
+    ideas = latest_ideas(market, now_ts)
+    agree = [k for k, s in voters.items() if s in (want, "long" if want == "buy" else "short")] + [k for k, v in ideas.items() if v["side"] == want]
+    against = [k for k, s in voters.items() if s and s not in (want, "long" if want == "buy" else "short", "none", "wait")] + [k for k, v in ideas.items() if v["side"] != want]
+    total = len(voters) + len(NAMES)
+    txt = f"Systems agreeing: {len(agree)}/{total} ({', '.join(sorted(agree)) or 'none'})" + (f" | against: {', '.join(sorted(against))}" if against else "") + " (information, not in the score)"
+    return len(agree), total, txt
 
 
 # ---------------------------------------------------------------- outcome tracking (to MEASURE the shadow strategies) --------------------------------

@@ -348,3 +348,12 @@ def test_ideas_line_never_raises_and_the_unified_alert_carries_it(tmp_path):
     assert "Extra strategies" in ue._ideas_line("XAUUSD", "sell", int(T0.timestamp()))
     import inspect
     assert "_ideas_line(res[\"market\"], side, now_ts)" in inspect.getsource(ue.format_alert)
+
+
+def test_agreement_counter_is_information_only(monkeypatch):
+    import trend_strategies as ts_
+    monkeypatch.setattr(ts_, "latest_ideas", lambda m, n: {"CRT": {"side": "buy", "age": 60, "age_min": 1}, "VP": {"side": "sell", "age": 60, "age_min": 1}})
+    a, total, txt = ts_.agreement("XAUUSD", "buy", {"smc": {"side": "buy"}, "scalper": {"side": "sell"}}, 0)
+    assert a == 2 and total == 2 + len(ts_.NAMES) and "CRT" in txt and "smc" in txt and "against: VP, scalper" in txt and "not in the score" in txt
+    monkeypatch.setattr(ts_, "latest_ideas", lambda m, n: {})
+    assert ts_.agreement("XAUUSD", "sell", {}, 0)[0] == 0

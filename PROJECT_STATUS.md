@@ -248,3 +248,4 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 ## Protocol grade layer (13 Dec)
 - Added `protocol_grading.py` (Amman kill zones, Asian range / PDH / PDL sweeps, premium-discount with 45–55% block, grade A+/B/REJECT, risk by grade halved after a loss, 2-loss breaker, 1:2 / 1:4 / runner ladder) + `test_protocol_grading.py` (11 tests). Hooked into `unified_engine` (alert block + counters) and `ict_alerts` (context per scan); `validation_report.py` prints the counts.
 - Default observing only; `PROTOCOL_ENFORCE=1` enforces. 782 tests pass. Not yet measured on real signals; needs ~2 weeks of observation. `gold_strict.py` (opt-in) is unchanged and independent.
+- Agreement counter (13 Dec): `trend_strategies.agreement` + line in the confirmed alert; Smart Trend / Volume Breakout / VWAP ideas now also feed `latest_ideas` (information only). 783 tests pass.

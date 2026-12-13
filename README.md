@@ -763,3 +763,6 @@ The UNIFIED CONFIRMED alert has an **ENTRY PLAN** block: entry window, "do not c
 - Entry is a market order by hand; no pending orders.
 
 Default `PROTOCOL_ENFORCE=0`: the block is shown and counted (`python validation_report.py 24`), nothing is blocked. `PROTOCOL_ENFORCE=1` holds a REJECT back as WAIT. Do not enable it before two weeks of observation. No win rate is promised.
+
+### Agreement counter
+Every UNIFIED CONFIRMED alert shows `Systems agreeing: N/M (names) | against: ...`: the voting engines plus the five extra strategies (CRT, Volume Profile, Smart Trend, Volume Breakout, VWAP) that have a recent un-vetoed idea. Information only: it never confirms, blocks or changes the score. A strategy will get a real vote only after its measured shadow results justify it (`python validation_report.py`, strategy outcomes).

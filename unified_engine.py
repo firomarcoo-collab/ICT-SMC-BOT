@@ -568,6 +568,14 @@ def _ideas_line(market, side, now_ts):
         return "Extra strategies: unavailable"
 
 
+def _agreement_line(res, now_ts):
+    try:
+        import trend_strategies
+        return trend_strategies.agreement(res["market"], res["side"], res.get("votes"), now_ts)[2]
+    except Exception:                                              # noqa: BLE001
+        return "Systems agreeing: unavailable"
+
+
 def _plan_lines(m, zs, side, digits):
     try:
         import entry_plan
@@ -620,6 +628,7 @@ def format_alert(res, digits=2, now_ts=None):
         f"Fibonacci: {res.get('fib', '-')}",
         _concept_line(res["market"], side, now_ts),
         _ideas_line(res["market"], side, now_ts),
+        _agreement_line(res, now_ts),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
         f"Signal time: {_utc(now_ts)}",
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
