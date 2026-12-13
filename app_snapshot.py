@@ -36,7 +36,7 @@ def record_price(market, m15_closed, now_ts=None):
         last = float(m15_closed[-1]["close"])
         prev = float(m15_closed[-97]["close"]) if len(m15_closed) >= 97 else None
         chg = round(100 * (last - prev) / prev, 2) if prev else None
-        d.setdefault("prices", {})[market] = {"price": last, "change_pct": chg, "ts": int(now_ts if now_ts is not None else time.time())}
+        d.setdefault("prices", {})[market] = {"price": last, "change_pct": chg, "series": [round(float(b["close"]), 6) for b in m15_closed[-96:]], "ts": int(now_ts if now_ts is not None else time.time())}
         d["updated"] = int(now_ts if now_ts is not None else time.time())
         _save(d)
     except Exception:                                              # noqa: BLE001

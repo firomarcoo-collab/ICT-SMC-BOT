@@ -57,6 +57,11 @@ class MainActivity : Activity() {
     private lateinit var perf: LinearLayout
     private lateinit var marketsRow: LinearLayout
     private lateinit var signalsBox: LinearLayout
+    private lateinit var chartTitle: TextView
+    private lateinit var chartChips: LinearLayout
+    private lateinit var chartView: ChartView
+    private lateinit var chartNote: TextView
+    private var chartMarket: String? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -92,16 +97,30 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(10))
         }
-        header.addView(tv("Kenan Trader AI", 24f, TEXT, true))
-        header.addView(tv("إشارات SMC / ICT للذهب والمؤشرات والكريبتو", 12f, MUTED))
+        val avatar = TextView(this).apply {
+            text = "K"
+            textSize = 20f
+            setTextColor(GREEN)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = shape(CARD, 40, GREEN)
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginEnd = dp(14) }
+        }
+        header.addView(avatar)
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(tv("Kenan Trader AI", 22f, TEXT, true))
+        titles.addView(tv("أفكار إشارات للذهب والمؤشرات والعملات الرقمية", 12f, MUTED))
+        header.addView(titles)
         root.addView(header)
 
         val body = FrameLayout(this)
         pages.add(buildHome())
         pages.add(buildSignals())
+        pages.add(buildChart())
         pages.add(buildSettings())
         pages.forEach { body.addView(it) }
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -111,7 +130,7 @@ class MainActivity : Activity() {
             setBackgroundColor(CARD)
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
-        listOf("🏠\nالرئيسية", "🔔\nالإشارات", "⚙️\nالإعدادات").forEachIndexed { i, label ->
+        listOf("🏠\nالرئيسية", "🔔\nالصفقات", "📈\nالشارت", "⚙️\nالإعدادات").forEachIndexed { i, label ->
             val t = tv(label, 12f, MUTED).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(4), dp(8), dp(4), dp(8))
@@ -273,6 +292,51 @@ class MainActivity : Activity() {
         }
     }
 
+    // ------------------------------------------------------------------------------ Chart
+    private fun buildChart(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        chartChips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chartChips) })
+        val c = card(GREEN)
+        chartTitle = tv("", 16f, TEXT, true)
+        c.addView(chartTitle)
+        chartView = ChartView(this)
+        c.addView(chartView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)).apply { setMargins(0, dp(10), 0, dp(6)) })
+        chartNote = tv("", 11f, MUTED)
+        c.addView(chartNote)
+        col.addView(c)
+        return scroll(col)
+    }
+
+    private fun renderChart(s: JSONObject?) {
+        val prices = s?.optJSONObject("prices")
+        chartChips.removeAllViews()
+        if (prices == null || prices.length() == 0) {
+            chartTitle.text = "الشارت"
+            chartView.setData(emptyList())
+            chartNote.text = "بانتظار أول فحص للأسواق بعد التفعيل."
+            return
+        }
+        val keys = prices.keys().asSequence().toList().sorted()
+        if (chartMarket == null || !keys.contains(chartMarket)) chartMarket = keys.first()
+        for (k in keys) {
+            val on = k == chartMarket
+            chartChips.addView(tv(k, 13f, if (on) 0xFF04140D.toInt() else TEXT, true).apply {
+                background = shape(if (on) GREEN else CARD, 16, LINE)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) }
+                setOnClickListener { chartMarket = k; renderChart(snapshot()) }
+            })
+        }
+        val p = prices.getJSONObject(chartMarket!!)
+        val arr = p.optJSONArray("series")
+        val vals = ArrayList<Double>()
+        if (arr != null) for (i in 0 until arr.length()) vals.add(arr.getDouble(i))
+        chartTitle.text = chartMarket + "  " + String.format(Locale.US, "%.2f", p.optDouble("price"))
+        chartView.setData(vals)
+        chartNote.text = "آخر ${vals.size} شمعة M15 مغلقة (نحو 24 ساعة) من بيانات البوت. للمعلومة فقط وليست إشارة."
+    }
+
     // ------------------------------------------------------------------------------ Settings
     private fun buildSettings(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -349,6 +413,7 @@ class MainActivity : Activity() {
         renderPerf(s)
         renderMarkets(s)
         renderSignals()
+        renderChart(s)
     }
 
     private val ticker = object : Runnable {

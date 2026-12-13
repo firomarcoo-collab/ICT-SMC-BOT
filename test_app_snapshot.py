@@ -17,6 +17,7 @@ def test_price_and_24h_change_from_closed_candles(tmp_path, monkeypatch):
     d = json.load(open(tmp_path / "s.json"))
     p = d["prices"]["XAUUSD"]
     assert p["price"] == bars(100)[-1]["close"] and p["ts"] == 1000
+    assert len(p["series"]) == 96 and p["series"][-1] == round(bars(100)[-1]["close"], 6)           # the chart page draws real closes only
     assert p["change_pct"] == round(100 * (bars(100)[-1]["close"] - bars(100)[-97]["close"]) / bars(100)[-97]["close"], 2)
     snap.record_price("US30", bars(20), 1001)                                    # not enough history: no invented change
     d = json.load(open(tmp_path / "s.json"))
