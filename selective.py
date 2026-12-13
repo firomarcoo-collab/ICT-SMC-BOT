@@ -1143,6 +1143,7 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
                                "fib_leg": (st.premium_discount(c15, 3) or {}).get("direction") or "none",
                                "regime": _regime_of(c15, h4, h1, cfg, ax)},
                     "strength": forex_strength(score100) if cfg.forex else None,
+                    "leg": ({k: rev["leg"][k] for k in ("low", "high", "eq") if k in rev["leg"]} if rev.get("leg") else None),
                     "pip": markets_pip(market), "risk": risk, "atr15": atr15,
                     "tf": tf_agreement(side, m1, m5, m15, h1, h4, cfg),
                     "score100": score100, "score_parts": parts}

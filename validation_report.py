@@ -58,7 +58,8 @@ def build(hours=24, now=None, log_path=None, state_path=None, debug_path=None):
             "analyzed_setups": len(by_main), "rejected_or_waiting_setups": len(by_main) - len(confirmed_ids),
             "conflicts": len(conflicts), "confirmed_buy": sum(1 for k in sent if "-UNI-buy-" in k),
             "confirmed_sell": sum(1 for k in sent if "-UNI-sell-" in k), "duplicates_blocked": stats.get("duplicates_blocked", 0),
-            "module_alerts_downgraded": stats.get("module_alerts_downgraded", 0), "errors": errors, "warnings": warns,
+            "module_alerts_downgraded": stats.get("module_alerts_downgraded", 0),
+            "shadow": {k: stats.get("shadow_" + k, 0) for k in ("checked", "wrong_half", "abnormal_regime", "single_support")}, "errors": errors, "warnings": warns,
             "top_reasons": sorted(reasons.items(), key=lambda x: -x[1])[:5]}
 
 
@@ -69,6 +70,8 @@ def text(r):
              f"Conflicts detected: {r['conflicts']}", f"Confirmed BUY: {r['confirmed_buy']} | Confirmed SELL: {r['confirmed_sell']}",
              f"Duplicate confirmations blocked: {r['duplicates_blocked']}",
              f"Module alerts downgraded to information: {r['module_alerts_downgraded']}",
+             f"Extra quality checks (observing only) on {r['shadow']['checked']} confirmed signals: would flag wrong half {r['shadow']['wrong_half']}, "
+             f"abnormal regime {r['shadow']['abnormal_regime']}, single support {r['shadow']['single_support']}",
              f"Software errors in bot_debug.log: {r['errors']} (warnings: {r['warnings']})"]
     if r["top_reasons"]:
         lines.append("Main reasons for no entry:")

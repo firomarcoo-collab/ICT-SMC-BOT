@@ -747,3 +747,6 @@ Step 1 done: `alert_backend.py` (pluggable delivery; Termux unchanged). Plan: Ko
 2. When it is green, open the run and download the artifact **KenanTraderAI-debug-apk** (a zip with `app-debug.apk`).
 3. On the phone allow installing from the browser/Files app and install it. Open it, allow notifications, tap the battery button and choose "unrestricted", fill the optional fields, tap **تفعيل**.
 Stop the Termux copy of the bot first: two copies would double every alert. Signals only; the app never trades.
+
+## Entry plan and observing-only quality checks
+The UNIFIED CONFIRMED alert has an **ENTRY PLAN** block: entry window, "do not chase" price (at most `CHASE_ATR` ATR, default 0.5, from the reference and only while the net R:R to TP2 stays at `MIN_NET_RR` or better), risk distance, net R:R at the reference and at the chase limit, and the management steps (TP1 -> break-even by hand, TP2 -> close, early exit beyond the zone). It describes a market order placed by hand; there are no pending orders. A line **Extra quality checks (observing only, nothing is blocked)** reports whether the signal would have failed: premium/discount half of the leg, ABNORMAL regime, or fewer than two level strategies agreeing. `python validation_report.py 24` counts them. They become mandatory only if two weeks of real signals support it.

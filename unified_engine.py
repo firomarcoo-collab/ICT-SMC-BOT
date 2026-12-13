@@ -568,6 +568,22 @@ def _ideas_line(market, side, now_ts):
         return "Extra strategies: unavailable"
 
 
+def _plan_lines(m, zs, side, digits):
+    try:
+        import entry_plan
+        return entry_plan.plan_lines(m, zs, side, digits, min_net_rr())
+    except Exception:                                              # noqa: BLE001
+        return ["ENTRY PLAN: unavailable"]
+
+
+def _flags_line(res):
+    try:
+        import entry_plan
+        return entry_plan.flags_line(entry_plan.shadow_flags(res))
+    except Exception:                                              # noqa: BLE001
+        return "Extra quality checks: unavailable"
+
+
 def format_alert(res, digits=2, now_ts=None):
     m, votes = res["main"], res["votes"]
     zs = [m["entry"]] + [v["entry"] for v in votes.values()]
@@ -589,6 +605,7 @@ def format_alert(res, digits=2, now_ts=None):
         f"Zone invalidation: a full M15 candle closes beyond {_n(ee, digits)} (cancels the setup; this is not the hard stop)",
         f"Take Profit 1: {_n(m.get('tp1'), digits)} (1R: then move the stop to break-even by hand)",
         f"Take Profit 2: {_n(m['tp2'], digits)} (next H1 liquidity)", "",
+        *_plan_lines(m, zs, side, digits), "",
         "SMC Prime (structure & direction): CONFIRMED",
         "ICT Session Scalper (liquidity & timing): CONFIRMED",
         f"Order Flow Pulse (activity, supporting): {pulse_note({'pulse': res.get('pulse_vote')})}", "",
@@ -607,6 +624,7 @@ def format_alert(res, digits=2, now_ts=None):
         f"Signal time: {_utc(now_ts)}",
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
         f"Cancelled if: a full M15 candle closes beyond {_n(ee, digits)}, or a module turns against it.",
+        _flags_line(res),
         "Status: VALID TRADE SIGNAL", "Signal only: place the trade yourself in MT5. No win rate is guaranteed."])
 
 
@@ -905,6 +923,14 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 except Exception:                                  # noqa: BLE001
                     pass
                 lifecycle.move(d["life"], res["id"], "CONFIRMED", now_ts)
+                try:                                               # observe the extra quality checks (nothing is blocked)
+                    import entry_plan
+                    st_ = d.setdefault("stats", {})
+                    st_["shadow_checked"] = st_.get("shadow_checked", 0) + 1
+                    for fl in entry_plan.shadow_flags(res):
+                        st_["shadow_" + fl] = st_.get("shadow_" + fl, 0) + 1
+                except Exception:                                  # noqa: BLE001
+                    pass
                 d["active"][res["id"]] = {"market": market, "side": res["side"], "ts": int(now_ts),
                                           "expires": int(now_ts + valid_minutes() * 60), "early_exit": m.get("early_exit"),
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
