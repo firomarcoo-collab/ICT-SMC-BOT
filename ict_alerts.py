@@ -849,6 +849,7 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
                 import app_snapshot
                 app_snapshot.record_price(market, _cd["m15"], now_ts)
                 app_snapshot.record_stats(os.environ.get("RESULTS_FILE", tracker.DEFAULT_CSV), now_ts)
+                app_snapshot.record_trades(os.environ.get("RESULTS_FILE", tracker.DEFAULT_CSV), now_ts)
             except Exception:                                         # noqa: BLE001
                 pass
             try:                                                      # Asian range / PDH / PDL sweeps for the protocol grade

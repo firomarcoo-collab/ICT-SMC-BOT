@@ -769,3 +769,6 @@ Every UNIFIED CONFIRMED alert shows `Systems agreeing: N/M (names) | against: ..
 
 ### Android app: confirmed-trade tone and plan
 A `[UNIFIED CONFIRMED]` entry reaches the app as kind `CONFIRMED`: its own three-note chime (`res/raw/confirmed_trade.wav`, a separate notification channel), a long vibration, and the collapsed notification shows `SYMBOL SIDE | Entry | SL | TP1 | TP2 | Grade | N/M agree`. In the Trades tab the card is gold, labelled "صفقة مؤكدة", with the protocol grade and the systems-agreeing line. Other alerts keep the default tone. (Android keeps a channel's tone: after updating, if the old tone persists, uninstall and reinstall the app.)
+
+### Android app: open and closed trades
+The Trades page has three chips: Alerts / Open / Closed. Each trade card shows Entry, SL, TP1, TP2, its state (valid, warning, TP1 reached with the stop at break-even, target hit, stop hit, cancelled, expired), the protocol grade and the systems-agreeing count. "Open" means a confirmed signal the bot is still following (it cannot know whether you entered it by hand in MT5). Closed also lists the last results from the journal with their R. Source: `app_snapshot.record_trades` reading the unified state; nothing is invented. A trade plan is a signal; no trade is guaranteed to succeed.

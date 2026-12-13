@@ -60,3 +60,23 @@ def test_weekly_numbers_use_only_the_last_seven_days(tmp_path, monkeypatch):
     snap.record_stats(res, now)
     w = json.load(open(tmp_path / "s.json"))["stats"]["week"]
     assert w == {"trades": 2, "wins": 1, "losses": 1, "total_r": 1.0}
+
+
+def test_open_and_closed_trades_come_from_the_unified_state(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_SNAPSHOT_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setenv("UNIFIED_FILE", str(tmp_path / "u.json"))
+    base = {"market": "XAUUSD", "side": "buy", "entry": 2000.0, "sl": 1990.0, "tp1": 2020.0, "tp2": 2040.0, "ts": 1000, "expires": 5000, "grade": "A+", "agree": "5/9"}
+    state = {"active": {"a": dict(base, status="ACTIVE"), "b": dict(base, status="ACTIVE", ts=900), "c": dict(base, status="ACTIVE", ts=800),
+                        "d": dict(base, status="EXPIRED", ts=700), "e": dict(base, status="CANCELLED", ts=600)},
+             "life": {"a": {"state": "CONFIRMED", "history": []}, "b": {"state": "ACTIVE_BE", "history": []},
+                      "c": {"state": "TP_HIT", "history": [["TP_HIT", 3000, ""]]}, "d": {"state": "EXPIRED", "history": [["EXPIRED", 2500, ""]]},
+                      "e": {"state": "INVALIDATED", "history": [["INVALIDATED", 2400, "x"]]}}}
+    op, cl = snap.trade_rows(state, 2000)
+    assert [r["id"] for r in op] == ["a", "b"] and op[0]["valid"] and op[1]["state"] == "ACTIVE_BE" and op[0]["grade"] == "A+" and op[0]["agree"] == "5/9"
+    assert [r["id"] for r in cl] == ["c", "d", "e"] and [r["state"] for r in cl] == ["TP_HIT", "EXPIRED", "INVALIDATED"]
+    op2, _ = snap.trade_rows(state, 9000)
+    assert not op2[0]["valid"]                                                   # past its validity window: shown as no longer valid for a new entry
+    assert snap.trade_rows({}, 1) == ([], [])
+    snap.record_trades(str(tmp_path / "results.csv"), 5000)
+    d = json.load(open(tmp_path / "s.json"))
+    assert d["trades"]["open"] == [] and d["trades"]["closed"] == [] and d["trades"]["results"] == [] and d["trades"]["ts"] == 5000

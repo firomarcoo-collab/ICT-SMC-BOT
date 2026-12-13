@@ -86,6 +86,8 @@ class MainActivity : Activity() {
     private lateinit var chartView: ChartView
     private lateinit var chartNote: TextView
     private var chartMarket: String? = null
+    private var tradesTab: String = "alerts"               // alerts | open | closed
+    private lateinit var tradesChips: LinearLayout
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -298,11 +300,88 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------------------ Signals
     private fun buildSignals(): View {
         signalsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        return scroll(signalsBox)
+        tradesChips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(tradesChips)
+        col.addView(signalsBox)
+        return scroll(col)
+    }
+
+    private fun num(v: Double): String =
+        if (v.isNaN()) "-" else if (Math.abs(v) >= 1000) String.format(Locale.US, "%.2f", v) else String.format(Locale.US, "%.5f", v).trimEnd('0').trimEnd('.')
+
+    /** One trade card: entry / stop / targets exactly as the bot stored them, plus the protocol grade and the agreement count when they exist. */
+    private fun tradeCard(o: JSONObject, closed: Boolean): View {
+        val buy = o.optString("side") == "buy"
+        val st = o.optString("state")
+        val c = card(if (closed) LINE else if (buy) GREEN else RED)
+        c.addView(tv("${o.optString("market")}  ${if (buy) "BUY" else "SELL"}", 16f, TEXT, true))
+        val label = when (st) {
+            "CONFIRMED" -> if (o.optBoolean("valid")) "مؤكدة وصالحة للدخول" else "مؤكدة، انتهت مهلة الدخول (تابع إدارتها فقط)"
+            "WARNING" -> "تحذير: التأكيد ضعف، أدِرها بنفسك"
+            "ACTIVE_BE" -> "وصلت TP1: الوقف عند الدخول (Break-even)"
+            "TP_HIT" -> "وصلت الهدف"
+            "LOSS" -> "ضُرب الوقف"
+            "INVALIDATED" -> "أُلغيت"
+            "EXPIRED" -> "انتهت صلاحيتها"
+            else -> st
+        }
+        c.addView(tv(label, 13f, if (st == "TP_HIT") GREEN else if (st == "LOSS") RED else GOLD, true))
+        val plan = StringBuilder("Entry ${num(o.optDouble("entry", Double.NaN))}  |  SL ${num(o.optDouble("sl", Double.NaN))}\n")
+        plan.append("TP1 ${num(o.optDouble("tp1", Double.NaN))}  |  TP2 ${num(o.optDouble("tp2", Double.NaN))}")
+        c.addView(tv(plan.toString(), 14f, TEXT, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+        val extra = ArrayList<String>()
+        if (o.optString("grade").isNotEmpty() && o.optString("grade") != "null") extra.add("التقييم ${o.optString("grade")}")
+        if (o.optString("agree").isNotEmpty() && o.optString("agree") != "null") extra.add("${o.optString("agree")} أنظمة موافقة")
+        if (extra.isNotEmpty()) c.addView(tv(extra.joinToString("  |  "), 12f, MUTED))
+        val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+        val t = if (closed && !o.isNull("closed_ts")) o.optLong("closed_ts") else o.optLong("ts")
+        c.addView(tv((if (closed) "أُغلقت " else "أُرسلت ") + fmt.format(Date(t * 1000)), 11f, MUTED))
+        return c
+    }
+
+    private fun renderTrades(closed: Boolean) {
+        val tr = snapshot()?.optJSONObject("trades")
+        val arr = tr?.optJSONArray(if (closed) "closed" else "open")
+        if (arr == null || arr.length() == 0) {
+            signalsBox.addView(tv(if (closed) "لا توجد صفقات مغلقة بعد." else "لا توجد صفقات مفتوحة الآن.", 14f, MUTED).apply { setPadding(dp(4), dp(16), dp(4), 0) })
+        } else {
+            for (i in 0 until arr.length()) signalsBox.addView(tradeCard(arr.getJSONObject(i), closed))
+        }
+        if (!closed) {
+            signalsBox.addView(tv("«مفتوحة» تعني إشارة مؤكدة يتابعها البوت. البوت لا يعرف إن دخلتها فعلًا، فتأكد من صفقاتك في MT5.", 11f, MUTED).apply { setPadding(dp(4), dp(8), dp(4), 0) })
+            return
+        }
+        val res = tr?.optJSONArray("results")
+        if (res != null && res.length() > 0) {
+            signalsBox.addView(tv("آخر النتائج المسجلة في سجل البوت", 14f, TEXT, true).apply { setPadding(dp(4), dp(14), dp(4), dp(4)) })
+            for (i in 0 until res.length()) {
+                val r = res.getJSONObject(i)
+                val rr = r.optString("R").toDoubleOrNull()
+                val c = card(if (rr != null && rr > 0) GREEN else RED)
+                c.addView(tv("${r.optString("symbol")} ${r.optString("side").uppercase()}  ${if (rr != null) String.format(Locale.US, "%+.2fR", rr) else ""}", 14f, TEXT, true))
+                c.addView(tv("${r.optString("time_utc")} UTC  |  ${r.optString("result")}", 11f, MUTED))
+                signalsBox.addView(c)
+            }
+        }
     }
 
     private fun renderSignals() {
         signalsBox.removeAllViews()
+        tradesChips.removeAllViews()
+        for ((key, name) in listOf("alerts" to "التنبيهات", "open" to "مفتوحة", "closed" to "مغلقة")) {
+            val on = tradesTab == key
+            tradesChips.addView(tv(name, 13f, if (on) ONACC else TEXT, true).apply {
+                background = shape(if (on) GREEN else CARD, 16, LINE)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) }
+                setOnClickListener { tradesTab = key; renderSignals() }
+            })
+        }
+        if (tradesTab != "alerts") {
+            renderTrades(tradesTab == "closed")
+            return
+        }
         val err = File(filesDir, "bot_error.txt")
         if (err.exists()) {
             val c = card(RED)

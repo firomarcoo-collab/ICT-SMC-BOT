@@ -74,3 +74,50 @@ def record_stats(results_csv, now_ts=None, min_interval=300):
         _save(d)
     except Exception:                                              # noqa: BLE001
         pass
+
+
+OPEN_STATES = ("CONFIRMED", "WARNING", "ACTIVE_BE")
+CLOSED_STATES = {"TP_HIT": "target hit", "LOSS": "stop hit", "INVALIDATED": "cancelled", "EXPIRED": "expired"}
+
+
+def trade_rows(state, now_ts):
+    """(open, closed) lists from the unified engine state. OPEN = a confirmed signal the bot is still following (it cannot know whether you entered it by hand);
+    CLOSED = its lifecycle ended (target / stop / cancelled / expired). Every value is copied from the state, nothing is invented."""
+    life, op, cl = state.get("life", {}), [], []
+    for sid, a in (state.get("active") or {}).items():
+        st = (life.get(sid) or {}).get("state") or a.get("status")
+        hist = (life.get(sid) or {}).get("history") or []
+        row = {"id": sid, "market": a.get("market"), "side": a.get("side"), "entry": a.get("entry"), "sl": a.get("sl"), "tp1": a.get("tp1"), "tp2": a.get("tp2"),
+               "ts": a.get("ts"), "expires": a.get("expires"), "state": st, "grade": a.get("grade"), "agree": a.get("agree"),
+               "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None}
+        if st in OPEN_STATES and a.get("status") not in ("CANCELLED", "EXPIRED"):
+            row["valid"] = bool(a.get("expires") and now_ts < a["expires"])
+            op.append(row)
+        elif st in CLOSED_STATES or a.get("status") in ("CANCELLED", "EXPIRED"):
+            row["state"] = st if st in CLOSED_STATES else {"CANCELLED": "INVALIDATED"}.get(a.get("status"), a.get("status"))
+            cl.append(row)
+    op.sort(key=lambda r: -(r["ts"] or 0))
+    cl.sort(key=lambda r: -((r["closed_ts"] or r["ts"]) or 0))
+    return op[:20], cl[:40]
+
+
+def record_trades(results_csv, now_ts=None, min_interval=20):
+    """Open / closed trade lists plus the last journal results (with R) for the app's trades tab. Never raises."""
+    try:
+        d = _load()
+        now = int(now_ts if now_ts is not None else time.time())
+        if now - int(d.get("trades", {}).get("ts", 0)) < min_interval:
+            return
+        import unified_engine
+        op, cl = trade_rows(unified_engine._load(), now)
+        done = []
+        try:
+            import journal
+            for r in journal.load(journal.path_for(results_csv))[-20:][::-1]:
+                done.append({k: r.get(k) for k in ("time_utc", "symbol", "side", "result", "R", "entry", "sl", "tp")})
+        except Exception:                                          # noqa: BLE001
+            pass
+        d["trades"] = {"open": op, "closed": cl, "results": done, "ts": now}
+        _save(d)
+    except Exception:                                              # noqa: BLE001
+        pass
