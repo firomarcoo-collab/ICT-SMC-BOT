@@ -772,3 +772,6 @@ A `[UNIFIED CONFIRMED]` entry reaches the app as kind `CONFIRMED`: its own three
 
 ### Android app: open and closed trades
 The Trades page has three chips: Alerts / Open / Closed. Each trade card shows Entry, SL, TP1, TP2, its state (valid, warning, TP1 reached with the stop at break-even, target hit, stop hit, cancelled, expired), the protocol grade and the systems-agreeing count. "Open" means a confirmed signal the bot is still following (it cannot know whether you entered it by hand in MT5). Closed also lists the last results from the journal with their R. Source: `app_snapshot.record_trades` reading the unified state; nothing is invented. A trade plan is a signal; no trade is guaranteed to succeed.
+
+### Android app: system status and trade details
+Home has a "حالة النظام الآن" card: Amman kill zone (or outside), today's loss streak vs the 2-loss breaker, per market the Asian range, the liquidity sweeps found and the newest extra-strategy ideas, and the protocol A+ / B / reject counters. Each trade card has an expandable "تفاصيل التحليل" with the full alert text (checklist, risk / lot, TP ladder, entry plan). Data: `app_snapshot.record_protocol` and the stored alert text.

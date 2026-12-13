@@ -251,3 +251,4 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - Agreement counter (13 Dec): `trend_strategies.agreement` + line in the confirmed alert; Smart Trend / Volume Breakout / VWAP ideas now also feed `latest_ideas` (information only). 783 tests pass.
 - App (13 Dec): confirmed-trade chime + channel, grade / agreement in the notification and Trades card. 785 tests pass; Kotlin verified by GitHub Actions only.
 - App trades tab (13 Dec): Open / Closed chips from the unified state + journal (app_snapshot.record_trades); confirmed signals store grade and agreement. 786 tests pass.
+- App home card + trade details (13 Dec): app_snapshot.protocol_status / record_protocol, alert text stored per active signal. 787 tests pass.

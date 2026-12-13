@@ -855,6 +855,7 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
             try:                                                      # Asian range / PDH / PDL sweeps for the protocol grade
                 import protocol_grading
                 protocol_grading.remember_context(market, _cd["m15"], now_ts)
+                app_snapshot.record_protocol(now_ts)
             except Exception:                                         # noqa: BLE001
                 pass
             _new = trend_strategies.log_new(trend_strategies.scan(market, _cd, now_ts, session_engine.status(market, now_ts).get("allowed")))

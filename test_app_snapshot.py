@@ -80,3 +80,18 @@ def test_open_and_closed_trades_come_from_the_unified_state(tmp_path, monkeypatc
     snap.record_trades(str(tmp_path / "results.csv"), 5000)
     d = json.load(open(tmp_path / "s.json"))
     assert d["trades"]["open"] == [] and d["trades"]["closed"] == [] and d["trades"]["results"] == [] and d["trades"]["ts"] == 5000
+
+
+def test_protocol_status_for_the_home_card(tmp_path, monkeypatch):
+    import protocol_grading as pg
+    monkeypatch.setenv("APP_SNAPSHOT_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setenv("UNIFIED_FILE", str(tmp_path / "u.json"))
+    monkeypatch.setenv("JOURNAL_FILE", str(tmp_path / "j.csv"))
+    monkeypatch.setattr(pg, "CTX", {"XAUUSD": {"asian": {"high": 2010.0, "low": 2000.0, "complete": True, "day": "d"},
+                                                "sweeps": [{"side": "buy", "level": "Asian low", "kind": "asian"}]}})
+    from test_protocol_grading import ts
+    st = snap.protocol_status({"stats": {"protocol_checked": 3, "protocol_aplus": 1, "protocol_reject": 2}}, ts(11, 0))
+    assert st["kill_zone"] == "London" and st["markets"]["XAUUSD"]["sweeps"] == [{"side": "buy", "level": "Asian low"}]
+    assert st["counts"]["checked"] == 3 and st["counts"]["aplus"] == 1 and st["enforce"] is False and st["breaker"]["halt"] is False
+    snap.record_protocol(5000)
+    assert json.load(open(tmp_path / "s.json"))["protocol"]["ts"] == 5000

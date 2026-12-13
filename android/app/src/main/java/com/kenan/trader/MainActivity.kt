@@ -86,6 +86,7 @@ class MainActivity : Activity() {
     private lateinit var chartView: ChartView
     private lateinit var chartNote: TextView
     private var chartMarket: String? = null
+    private lateinit var protoCard: LinearLayout
     private var tradesTab: String = "alerts"               // alerts | open | closed
     private lateinit var tradesChips: LinearLayout
 
@@ -212,6 +213,8 @@ class MainActivity : Activity() {
         col.addView(perf)
         weekly = card(GOLD)
         col.addView(weekly)
+        protoCard = card(LINE)
+        col.addView(protoCard)
 
         col.addView(tv("نظرة عامة على السوق", 18f, TEXT, true).apply { setPadding(dp(4), dp(10), 0, dp(2)) })
         marketsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -249,6 +252,42 @@ class MainActivity : Activity() {
         if (!st.optBoolean("enough")) {
             perf.addView(tv("العينة صغيرة (${st.optInt("trades")} من ${st.optInt("min_sample")} صفقة): الأرقام لا تصلح للحكم على الاستراتيجية.", 12f, GOLD))
         }
+    }
+
+    /** What the engines see now: kill zone (Amman), loss streak, Asian range / sweeps per market, the extra-strategy ideas, and the observing counters. */
+    private fun renderProtocol(s: JSONObject?) {
+        protoCard.removeAllViews()
+        protoCard.addView(tv("حالة النظام الآن", 16f, TEXT, true))
+        val p = s?.optJSONObject("protocol")
+        if (p == null) {
+            protoCard.addView(tv("بانتظار أول فحص للأسواق بعد التفعيل.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+            return
+        }
+        val zone = p.optString("kill_zone")
+        protoCard.addView(tv(if (zone.isNotEmpty() && zone != "null") "داخل نافذة التداول: $zone (بتوقيت عمّان)" else "خارج نوافذ التداول (لندن 10:00-12:00، نيويورك 15:30-18:30 عمّان)",
+            13f, if (zone.isNotEmpty() && zone != "null") GREEN else GOLD, true).apply { setPadding(0, dp(6), 0, dp(2)) })
+        val br = p.optJSONObject("breaker")
+        if (br != null) protoCard.addView(tv(if (br.optBoolean("halt")) "توقف: خسارتان متتاليتان اليوم، لا إشارات جديدة" else "خسائر متتالية اليوم: ${br.optInt("streak")} من 2", 12f, if (br.optBoolean("halt")) RED else MUTED))
+        val mk = p.optJSONObject("markets")
+        if (mk != null) for (k in mk.keys().asSequence().toList().sorted()) {
+            val o = mk.getJSONObject(k)
+            val line = StringBuilder(k)
+            val a = o.optJSONObject("asian")
+            if (a != null) line.append("  آسيا ${num(a.optDouble("low"))} - ${num(a.optDouble("high"))}")
+            val sw = o.optJSONArray("sweeps")
+            if (sw != null && sw.length() > 0) {
+                line.append("  | سحب سيولة: ")
+                for (i in 0 until sw.length()) line.append(sw.getJSONObject(i).optString("level") + (if (sw.getJSONObject(i).optString("side") == "buy") "↑ " else "↓ "))
+            }
+            val ideas = p.optJSONObject("ideas")?.optJSONObject(k)
+            if (ideas != null) {
+                line.append("  | أفكار: ")
+                for (n in ideas.keys()) line.append(n + " " + ideas.getJSONObject(n).optString("side").uppercase() + " ")
+            }
+            protoCard.addView(tv(line.toString(), 12f, TEXT).apply { setPadding(0, dp(4), 0, 0) })
+        }
+        val c = p.optJSONObject("counts")
+        if (c != null) protoCard.addView(tv("تقييم الإشارات (مراقبة${if (p.optBoolean("enforce")) "، منع الرفض مفعّل" else " فقط، لا شيء يُمنع"}): A+ ${c.optInt("aplus")} | B ${c.optInt("b")} | رفض ${c.optInt("reject")} من ${c.optInt("checked")}", 11f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
     }
 
     private fun renderWeekly(s: JSONObject?) {
@@ -334,6 +373,15 @@ class MainActivity : Activity() {
         if (o.optString("grade").isNotEmpty() && o.optString("grade") != "null") extra.add("التقييم ${o.optString("grade")}")
         if (o.optString("agree").isNotEmpty() && o.optString("agree") != "null") extra.add("${o.optString("agree")} أنظمة موافقة")
         if (extra.isNotEmpty()) c.addView(tv(extra.joinToString("  |  "), 12f, MUTED))
+        val detail = o.optString("text")
+        if (detail.isNotEmpty() && detail != "null") {
+            val body = tv(detail, 11f, MUTED).apply { visibility = View.GONE; setPadding(0, dp(6), 0, 0) }
+            c.addView(tv("تفاصيل التحليل ▾", 12f, GREEN, true).apply {
+                setPadding(0, dp(8), 0, dp(2))
+                setOnClickListener { body.visibility = if (body.visibility == View.GONE) View.VISIBLE else View.GONE }
+            })
+            c.addView(body)
+        }
         val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
         val t = if (closed && !o.isNull("closed_ts")) o.optLong("closed_ts") else o.optLong("ts")
         c.addView(tv((if (closed) "أُغلقت " else "أُرسلت ") + fmt.format(Date(t * 1000)), 11f, MUTED))
@@ -634,6 +682,7 @@ class MainActivity : Activity() {
         val s = snapshot()
         renderPerf(s)
         renderWeekly(s)
+        renderProtocol(s)
         renderMarkets(s)
         renderSignals()
         renderChart(s)

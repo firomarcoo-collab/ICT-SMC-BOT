@@ -89,7 +89,7 @@ def trade_rows(state, now_ts):
         hist = (life.get(sid) or {}).get("history") or []
         row = {"id": sid, "market": a.get("market"), "side": a.get("side"), "entry": a.get("entry"), "sl": a.get("sl"), "tp1": a.get("tp1"), "tp2": a.get("tp2"),
                "ts": a.get("ts"), "expires": a.get("expires"), "state": st, "grade": a.get("grade"), "agree": a.get("agree"),
-               "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None}
+               "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None, "text": a.get("text")}
         if st in OPEN_STATES and a.get("status") not in ("CANCELLED", "EXPIRED"):
             row["valid"] = bool(a.get("expires") and now_ts < a["expires"])
             op.append(row)
@@ -118,6 +118,46 @@ def record_trades(results_csv, now_ts=None, min_interval=20):
         except Exception:                                          # noqa: BLE001
             pass
         d["trades"] = {"open": op, "closed": cl, "results": done, "ts": now}
+        _save(d)
+    except Exception:                                              # noqa: BLE001
+        pass
+
+
+def protocol_status(state, now_ts):
+    """What the engines see right now, for the app's home card: kill zone (Amman), per-market Asian range and sweeps, today's loss streak, the newest extra-strategy
+    ideas per market, and the observing counters. Read-only; every value comes from the bot's own modules."""
+    import protocol_grading as pg
+    zone, text = pg.killzone(now_ts)
+    out = {"ts": int(now_ts), "kill_zone": zone, "kill_zone_text": text, "enforce": pg.enforce(), "markets": {}, "ideas": {}, "breaker": None}
+    for mk, c in (pg.CTX or {}).items():
+        out["markets"][mk] = {"asian": c.get("asian"), "sweeps": [{"side": s["side"], "level": s["level"]} for s in c.get("sweeps", [])]}
+    try:
+        import daily_guard
+        out["breaker"] = pg.breaker(daily_guard.load_rows(), now_ts)
+    except Exception:                                              # noqa: BLE001
+        pass
+    try:
+        import trend_strategies
+        for mk in list(out["markets"]) or []:
+            ideas = trend_strategies.latest_ideas(mk, now_ts)
+            if ideas:
+                out["ideas"][mk] = {k: {"side": v["side"], "age_min": v["age_min"]} for k, v in ideas.items()}
+    except Exception:                                              # noqa: BLE001
+        pass
+    st = state.get("stats") or {}
+    out["counts"] = {k: st.get("protocol_" + k, 0) for k in ("checked", "aplus", "b", "reject", "blocked")}
+    return out
+
+
+def record_protocol(now_ts=None, min_interval=20):
+    """Writes protocol_status into the snapshot. Never raises."""
+    try:
+        d = _load()
+        now = int(now_ts if now_ts is not None else time.time())
+        if now - int(d.get("protocol", {}).get("ts", 0)) < min_interval:
+            return
+        import unified_engine
+        d["protocol"] = protocol_status(unified_engine._load(), now)
         _save(d)
     except Exception:                                              # noqa: BLE001
         pass

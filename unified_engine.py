@@ -951,6 +951,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "grade": proto_grade, "agree": _agree_short(res, now_ts)}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else "") + proto_text, "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
+                d["active"][res["id"]]["text"] = alert["text"][:6000]         # the app shows the full analysis of each trade
         if alert is None and res.get("setup") and res["main"] and res["decision"] == "WAIT" and fresh:
             sid = res["main"]["id"]                                  # SETUP: a watch alert, once per main signal; never an entry instruction
             if sid not in d.setdefault("setup_sent", {}) and not in_cooldown(d, market, now_ts) and not _guard(d, market, now_ts):
