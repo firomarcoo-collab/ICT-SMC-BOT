@@ -851,6 +851,11 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
                 app_snapshot.record_stats(os.environ.get("RESULTS_FILE", tracker.DEFAULT_CSV), now_ts)
             except Exception:                                         # noqa: BLE001
                 pass
+            try:                                                      # Asian range / PDH / PDL sweeps for the protocol grade
+                import protocol_grading
+                protocol_grading.remember_context(market, _cd["m15"], now_ts)
+            except Exception:                                         # noqa: BLE001
+                pass
             _new = trend_strategies.log_new(trend_strategies.scan(market, _cd, now_ts, session_engine.status(market, now_ts).get("allowed")))
             trend_strategies.track(market, _cd["m5"], now_ts)          # measures every un-vetoed shadow setup (TP1 first or stop first)
             if trend_strategies.alerts_on() and not unified_engine._guard(unified_engine._load(), market, now_ts):

@@ -60,6 +60,7 @@ def build(hours=24, now=None, log_path=None, state_path=None, debug_path=None):
             "confirmed_sell": sum(1 for k in sent if "-UNI-sell-" in k), "duplicates_blocked": stats.get("duplicates_blocked", 0),
             "module_alerts_downgraded": stats.get("module_alerts_downgraded", 0),
             "shadow": {k: stats.get("shadow_" + k, 0) for k in ("checked", "wrong_half", "abnormal_regime", "single_support")}, "errors": errors, "warnings": warns,
+            "protocol": {k: stats.get("protocol_" + k, 0) for k in ("checked", "aplus", "b", "reject", "blocked")},
             "top_reasons": sorted(reasons.items(), key=lambda x: -x[1])[:5]}
 
 
@@ -72,6 +73,8 @@ def text(r):
              f"Module alerts downgraded to information: {r['module_alerts_downgraded']}",
              f"Extra quality checks (observing only) on {r['shadow']['checked']} confirmed signals: would flag wrong half {r['shadow']['wrong_half']}, "
              f"abnormal regime {r['shadow']['abnormal_regime']}, single support {r['shadow']['single_support']}",
+             f"Protocol grade (observing only; PROTOCOL_ENFORCE=1 would block rejects) on {r['protocol']['checked']} confirmed signals: A+ {r['protocol']['aplus']}, "
+             f"B {r['protocol']['b']}, would reject {r['protocol']['reject']}, blocked {r['protocol']['blocked']}",
              f"Software errors in bot_debug.log: {r['errors']} (warnings: {r['warnings']})"]
     if r["top_reasons"]:
         lines.append("Main reasons for no entry:")

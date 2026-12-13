@@ -914,8 +914,12 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 d["decision"][market]["reasons"] = [why]
             elif gate is not None and not _gate_ok(gate, res, d, market):
                 pass                                                 # the analysis engine said no: WAIT, and it is re-checked next scan
+            elif (why := _protocol_block(d, market, res, now_ts)):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [why]
             else:
                 m = res["main"]
+                proto_text = _protocol_text(d, market, res, digits, now_ts)
                 d["sent"][res["id"]] = int(now_ts)
                 try:
                     import adaptive_learning_engine as ale
@@ -935,7 +939,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "expires": int(now_ts + valid_minutes() * 60), "early_exit": m.get("early_exit"),
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
                                           "invalidation": m.get("invalidation"), "entry": m["entry"], "tp1": m.get("tp1"), "tp2": m["tp2"]}
-                alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else ""), "side": res["side"], "id": res["id"], "market": market,
+                alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else "") + proto_text, "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
         if alert is None and res.get("setup") and res["main"] and res["decision"] == "WAIT" and fresh:
             sid = res["main"]["id"]                                  # SETUP: a watch alert, once per main signal; never an entry instruction
@@ -959,6 +963,46 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         return alert
     except Exception:                                              # noqa: BLE001  (never stops the bot)
         return None
+
+
+def _protocol_report(market, res, now_ts):
+    try:
+        import protocol_grading
+        return protocol_grading.check(market, res, now_ts)
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
+def _protocol_block(d, market, res, now_ts):
+    """PROTOCOL_ENFORCE=1 only: a protocol REJECT holds the signal back as WAIT. Default (observing): never blocks."""
+    try:
+        import protocol_grading
+        if not protocol_grading.enforce():
+            return ""
+        rep = _protocol_report(market, res, now_ts)
+        if rep and rep["verdict"] == "REJECT":
+            st_ = d.setdefault("stats", {})
+            st_["protocol_blocked"] = st_.get("protocol_blocked", 0) + 1
+            return "protocol reject: " + "; ".join(protocol_grading.CHECK_TEXT.get(k, k) for k in rep["failed"])
+    except Exception:                                              # noqa: BLE001
+        pass
+    return ""
+
+
+def _protocol_text(d, market, res, digits, now_ts):
+    """Protocol block for the alert, and the observing counters (grade A+/B/REJECT)."""
+    try:
+        import protocol_grading
+        rep = _protocol_report(market, res, now_ts)
+        if not rep:
+            return ""
+        st_ = d.setdefault("stats", {})
+        st_["protocol_checked"] = st_.get("protocol_checked", 0) + 1
+        key = "protocol_" + {"A+": "aplus", "B": "b"}.get(rep["grade"], "reject")
+        st_[key] = st_.get(key, 0) + 1
+        return "\n\n" + protocol_grading.format_block(rep, market, digits)
+    except Exception:                                              # noqa: BLE001
+        return ""
 
 
 def _guard(d, market, now_ts):

@@ -750,3 +750,16 @@ Stop the Termux copy of the bot first: two copies would double every alert. Sign
 
 ## Entry plan and observing-only quality checks
 The UNIFIED CONFIRMED alert has an **ENTRY PLAN** block: entry window, "do not chase" price (at most `CHASE_ATR` ATR, default 0.5, from the reference and only while the net R:R to TP2 stays at `MIN_NET_RR` or better), risk distance, net R:R at the reference and at the chase limit, and the management steps (TP1 -> break-even by hand, TP2 -> close, early exit beyond the zone). It describes a market order placed by hand; there are no pending orders. A line **Extra quality checks (observing only, nothing is blocked)** reports whether the signal would have failed: premium/discount half of the leg, ABNORMAL regime, or fewer than two level strategies agreeing. `python validation_report.py 24` counts them. They become mandatory only if two weeks of real signals support it.
+
+## Institutional protocol grade (Amman time) — observing only by default
+
+`protocol_grading.py` is a thin layer on top of the existing engines (no second detection engine). On every UNIFIED CONFIRMED signal it adds a **PROTOCOL GRADE** block:
+- Kill zones in Amman time: London 10:00–12:00, New York 15:30–18:30 (Asian range 03:00–08:00 is used as a sweep level: Asian high / low, plus PDH / PDL and the structural sweeps already found by `ict_engine`).
+- Required (all): kill zone, liquidity sweep, MSS/CHoCH + FVG or OB, H4/H1 alignment, right half of the range (45–55% equilibrium is blocked), daily breaker clear.
+- Extra (all = **A+**, one missing = **B**, two or more missing = REJECT): Asian/PDH/PDL swept, premium/discount confirmed, strong displacement, target reaches 1:4.
+- Risk: A+ 1.0% (`PROTOCOL_RISK_APLUS`, cap 2), B 0.5% (`PROTOCOL_RISK_B`), halved after a losing trade the same day; lot from `BALANCE` and the verified spec in `markets.json` (never assumed).
+- Ladder: TP1 1:2 close 50% + stop to break-even by hand, TP2 1:4 close 30%, 20% runner to the HTF liquidity (shown only when the target exists).
+- Breaker: 2 consecutive losses in one Amman day stop new signals (works next to the 3% daily loss guard; the stricter wins).
+- Entry is a market order by hand; no pending orders.
+
+Default `PROTOCOL_ENFORCE=0`: the block is shown and counted (`python validation_report.py 24`), nothing is blocked. `PROTOCOL_ENFORCE=1` holds a REJECT back as WAIT. Do not enable it before two weeks of observation. No win rate is promised.

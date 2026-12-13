@@ -70,4 +70,4 @@ def test_sell_alert_and_the_shadow_counters(tmp_path):
     text = _alert(SELL, "short")
     assert "Direction: SELL" in text and "ENTRY PLAN" in text
     st = ue._load().get("stats", {})
-    assert st.get("shadow_checked") == 1 and all(k.startswith("shadow_") for k in st)
+    assert st.get("shadow_checked") == 1 and all(k.startswith(("shadow_", "protocol_")) for k in st)
