@@ -36,29 +36,29 @@ import java.util.Locale
  * nothing is invented, and a small journal is labelled as too small to judge. The app only shows signals: it never places an order.
  */
 class MainActivity : Activity() {
-    private var BG = 0xFF0B1220.toInt()
-    private var CARD = 0xFF111A2B.toInt()
-    private var LINE = 0xFF1F3A33.toInt()
-    private var GREEN = 0xFF19C37D.toInt()      // the accent colour of the chosen theme
-    private var RED = 0xFFE05C5C.toInt()
-    private var GOLD = 0xFFE0B04C.toInt()
-    private var TEXT = 0xFFFFFFFF.toInt()
-    private var MUTED = 0xFF8A94A6.toInt()
-    private var ONACC = ONACC      // text on an accent-coloured button
-    private var NAVSEL = 0xFF123127.toInt()     // selected tab background
-    private var FIELD = 0xFF0E1626.toInt()      // input field background
-    private var radiusScale = 1.0f              // corner style: round / medium / sharp
-    private var themeName = "green"
+    private var BG: Int = 0xFF0B1220.toInt()
+    private var CARD: Int = 0xFF111A2B.toInt()
+    private var LINE: Int = 0xFF1F3A33.toInt()
+    private var GREEN: Int = 0xFF19C37D.toInt()      // the accent colour of the chosen theme
+    private var RED: Int = 0xFFE05C5C.toInt()
+    private var GOLD: Int = 0xFFE0B04C.toInt()
+    private var TEXT: Int = 0xFFFFFFFF.toInt()
+    private var MUTED: Int = 0xFF8A94A6.toInt()
+    private var ONACC: Int = 0xFF04140D.toInt()      // text on an accent-coloured button
+    private var NAVSEL: Int = 0xFF123127.toInt()     // selected tab background
+    private var FIELD: Int = 0xFF0E1626.toInt()      // input field background
+    private var radiusScale: Float = 1.0f              // corner style: round / medium / sharp
+    private var themeName: String = "green"
 
     /** Colour themes: [bg, card, line, accent, gold, red, text, muted, onAccent, navSelected, field]. */
-    private val themes = linkedMapOf(
+    private val themes: LinkedHashMap<String, LongArray> = linkedMapOf(
         "green" to longArrayOf(0xFF0B1220, 0xFF111A2B, 0xFF1F3A33, 0xFF19C37D, 0xFFE0B04C, 0xFFE05C5C, 0xFFFFFFFF, 0xFF8A94A6, 0xFF04140D, 0xFF123127, 0xFF0E1626),
         "blue" to longArrayOf(0xFF0A1020, 0xFF111B33, 0xFF1E3A6B, 0xFF4C8DFF, 0xFFE0B04C, 0xFFE05C5C, 0xFFFFFFFF, 0xFF8A94A6, 0xFF04101F, 0xFF14284D, 0xFF0D1730),
         "gold" to longArrayOf(0xFF0F0D08, 0xFF1A160C, 0xFF3D3318, 0xFFE0B04C, 0xFF19C37D, 0xFFE05C5C, 0xFFFFFFFF, 0xFF9A927F, 0xFF1A1405, 0xFF2E2610, 0xFF140F06),
         "light" to longArrayOf(0xFFF4F6FA, 0xFFFFFFFF, 0xFFD9E0EA, 0xFF0F9D65, 0xFFB7791F, 0xFFD64545, 0xFF101828, 0xFF667085, 0xFFFFFFFF, 0xFFE3F4EC, 0xFFF1F4F9)
     )
-    private val themeLabels = linkedMapOf("green" to "أخضر داكن", "blue" to "أزرق ليلي", "gold" to "ذهبي", "light" to "فاتح")
-    private val shapeLabels = linkedMapOf(1.0f to "دائري", 0.5f to "متوسط", 0.15f to "حاد")
+    private val themeLabels: LinkedHashMap<String, String> = linkedMapOf("green" to "أخضر داكن", "blue" to "أزرق ليلي", "gold" to "ذهبي", "light" to "فاتح")
+    private val shapeLabels: LinkedHashMap<Float, String> = linkedMapOf(1.0f to "دائري", 0.5f to "متوسط", 0.15f to "حاد")
 
     private fun applyTheme() {
         val t = themes[themeName] ?: themes.getValue("green")
@@ -67,7 +67,7 @@ class MainActivity : Activity() {
     }
 
     private lateinit var prefs: SharedPreferences
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler: Handler = Handler(Looper.getMainLooper())
     private val pages = ArrayList<View>()
     private val navs = ArrayList<TextView>()
     private val fields = LinkedHashMap<String, EditText>()
