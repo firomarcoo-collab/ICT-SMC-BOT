@@ -79,8 +79,6 @@ class MainActivity : Activity() {
     private lateinit var marketsRow: LinearLayout
     private lateinit var signalsBox: LinearLayout
     private lateinit var weekly: LinearLayout
-    private lateinit var lotResult: TextView
-    private val lotFields = LinkedHashMap<String, EditText>()
     private lateinit var chartTitle: TextView
     private lateinit var chartChips: LinearLayout
     private lateinit var chartView: ChartView
@@ -520,45 +518,8 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------------------ Office
     private fun buildOffice(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val c = card(GREEN)
-        c.addView(tv("حاسبة حجم الصفقة", 16f, TEXT, true))
-        c.addView(tv("للمساعدة فقط. تحقق من حجم العقد وقيمة النقطة عند وسيطك قبل الاعتماد على النتيجة.", 11f, MUTED))
-        val num = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        for ((k, hint) in listOf("balance" to "رصيد الحساب", "risk" to "نسبة المخاطرة % (مثال 0.5)", "entry" to "سعر الدخول",
-                                 "sl" to "سعر الوقف", "value" to "قيمة تحرّك السعر بمقدار 1.00 لكل 1 لوت (من وسيطك، للذهب غالبًا 100)")) {
-            val e = EditText(this).apply {
-                this.hint = hint
-                inputType = num
-                textSize = 13f
-                setTextColor(TEXT)
-                setHintTextColor(MUTED)
-                setText(prefs.getString("lot_$k", if (k == "risk") "0.5" else ""))
-                background = shape(FIELD, 12, LINE)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
-            }
-            lotFields[k] = e
-            c.addView(e)
-        }
-        c.addView(Button(this).apply {
-            text = "احسب"
-            setTextColor(ONACC)
-            background = shape(GREEN, 14)
-            setOnClickListener { calcLot() }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(10), 0, 0) }
-        })
-        lotResult = tv("", 14f, GOLD, true).apply { setPadding(0, dp(10), 0, 0) }
-        c.addView(lotResult)
-        col.addView(c)
-
-        val k = card()
-        k.addView(tv("قائمة التحقق قبل أي دخول", 16f, TEXT, true))
-        for (item in listOf("السبريد الآن في MT5 ليس أوسع من المتوقع", "السعر لم يبتعد عن منطقة الدخول (لا تطارد)",
-                            "لا خبر عالي التأثير خلال 30 دقيقة", "الوقف والحجم مضبوطان قبل الضغط",
-                            "لا صفقة مفتوحة على نفس السوق أو سوق مرتبط به", "تنبيه UNIFIED CONFIRMED وصلاحيته لم تنتهِ")) {
-            k.addView(android.widget.CheckBox(this).apply { text = item; setTextColor(TEXT); textSize = 13f })
-        }
-        col.addView(k)
+        col.addView(supportCard())
+        col.addView(checklistCard())
 
         val r = card()
         r.addView(tv("قواعد ثابتة", 16f, TEXT, true))
@@ -567,27 +528,122 @@ class MainActivity : Activity() {
         return scroll(col)
     }
 
-    private fun calcLot() {
-        val v = HashMap<String, Double>()
-        for ((k, e) in lotFields) {
-            val d = e.text.toString().trim().toDoubleOrNull()
-            prefs.edit().putString("lot_$k", e.text.toString().trim()).apply()
-            if (d == null || d <= 0.0) {
-                lotResult.text = "أدخل كل الحقول بأرقام صحيحة."
-                return
+    private val SUPPORT_EMAIL = "omarabufodeh19@gmail.com"
+
+    /** Support card: fixed dark-blue look (#162238 on #0f172a) with a light-blue (#60a5fa) action; opens the mail app, or copies the address. */
+    private fun supportCard(): View {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(0xFF162238.toInt()); cornerRadius = dp(18) * radiusScale; setStroke(dp(1), 0xFF24385A.toInt())
             }
-            v[k] = d
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(6), 0, dp(10)) }
         }
-        val dist = Math.abs(v["entry"]!! - v["sl"]!!)
-        if (dist <= 0.0) {
-            lotResult.text = "سعر الوقف يساوي سعر الدخول."
-            return
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_mail)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF0F172A.toInt()) }
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) }
+        })
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(tv("الدعم الفني والتواصل", 17f, 0xFFFFFFFF.toInt(), true))
+        titles.addView(tv("للاستفسارات، الاقتراحات، أو طلب المساعدة الفنية", 12f, 0xFF9FB3D1.toInt()))
+        head.addView(titles)
+        c.addView(head)
+        val btn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(0xFF60A5FA.toInt()); cornerRadius = dp(14) * radiusScale }
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(14), 0, dp(10)) }
+            setOnClickListener { openMail() }
         }
-        val riskMoney = v["balance"]!! * v["risk"]!! / 100.0
-        val lot = Math.floor(riskMoney / (dist * v["value"]!!) * 100.0) / 100.0
-        val warn = if (v["risk"]!! > 2.0) "\nتنبيه: المخاطرة فوق 2% مرتفعة." else ""
-        lotResult.text = String.format(Locale.US, "المخاطرة: %.2f | مسافة الوقف: %.2f\nالحجم: %.2f لوت (مقرّب للأسفل)%s", riskMoney, dist, lot, warn) +
-            if (lot < 0.01) "\nالحجم أقل من 0.01: لا تدخل بهذا الوقف." else ""
+        btn.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_send)
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) }
+        })
+        btn.addView(tv("أرسل رسالة بالبريد", 15f, 0xFF0F172A.toInt(), true))
+        c.addView(btn)
+        val addr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        addr.addView(tv(SUPPORT_EMAIL, 13f, 0xFFBFD3F2.toInt()).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        addr.addView(tv("نسخ", 12f, 0xFF60A5FA.toInt(), true).apply {
+            background = GradientDrawable().apply { setColor(0xFF0F172A.toInt()); cornerRadius = dp(12) * radiusScale; setStroke(dp(1), 0xFF60A5FA.toInt()) }
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            setOnClickListener { copyEmail() }
+        })
+        c.addView(addr)
+        return c
+    }
+
+    private fun openMail() {
+        try {
+            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$SUPPORT_EMAIL?subject=" + Uri.encode("استفسار Kenan Trader AI"))))
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "لا يوجد تطبيق بريد. انسخ العنوان وأرسل منه.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun copyEmail() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("email", SUPPORT_EMAIL))
+        android.widget.Toast.makeText(this, "تم النسخ", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** Pre-entry checklist: light dividers, accent-tinted boxes, and a readiness counter + bar (ticked / total). */
+    private fun checklistCard(): View {
+        val k = card()
+        val items = listOf("السبريد الآن في MT5 ليس أوسع من المتوقع", "السعر لم يبتعد عن منطقة الدخول (لا تطارد)",
+                           "لا خبر عالي التأثير خلال 30 دقيقة", "الوقف والحجم مضبوطان قبل الضغط",
+                           "لا صفقة مفتوحة على نفس السوق أو سوق مرتبط به", "تنبيه UNIFIED CONFIRMED وصلاحيته لم تنتهِ")
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(tv("قائمة التحقق قبل أي دخول", 16f, TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        val counter = tv("0/${items.size} جاهز للدخول", 12f, GOLD, true)
+        head.addView(counter)
+        k.addView(head)
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = items.size
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(GREEN)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(LINE)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { setMargins(0, dp(8), 0, dp(4)) }
+        }
+        k.addView(bar)
+        val boxes = ArrayList<android.widget.CheckBox>()
+        val refresh = {
+            val n = boxes.count { it.isChecked }
+            bar.progress = n
+            counter.text = if (n == items.size) "$n/${items.size} جاهز للدخول ✓" else "$n/${items.size} جاهز للدخول"
+            counter.setTextColor(if (n == items.size) GREEN else GOLD)
+        }
+        items.forEachIndexed { i, item ->
+            if (i > 0) k.addView(View(this).apply {
+                setBackgroundColor(LINE)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(dp(4), 0, dp(4), 0) }
+            })
+            val cb = android.widget.CheckBox(this).apply {
+                text = item
+                setTextColor(TEXT)
+                textSize = 13f
+                buttonTintList = android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(GREEN, MUTED)
+                )
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+                setOnCheckedChangeListener { _, _ -> refresh() }
+            }
+            boxes.add(cb)
+            k.addView(cb)
+        }
+        k.addView(tv("إعادة ضبط", 12f, MUTED, true).apply {
+            setPadding(dp(6), dp(10), dp(6), 0)
+            setOnClickListener { boxes.forEach { it.isChecked = false } }
+        })
+        return k
     }
 
     // ------------------------------------------------------------------------------ Settings

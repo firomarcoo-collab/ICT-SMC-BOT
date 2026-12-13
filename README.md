@@ -778,3 +778,6 @@ Home has a "حالة النظام الآن" card: Amman kill zone (or outside), 
 
 ### M15 + M5 confirmation and the analyst 4/4 view
 The main chain now records `confirm_m5` and `confirm_m15` (closed candle of each timeframe agrees with the side; reporting only, no decision changed). The protocol grade requires BOTH (a new required item), and the alert block adds `Analyst 4/4 view`: HTF bias, liquidity sweep, body break + FVG/OB, session + closed M15/M5 confirmation. 4/4 = ENTER, 3/4 = WAIT (names the missing item), less = IGNORE. Information only while `PROTOCOL_ENFORCE=0`.
+
+### Android app: Office tab (14 Dec)
+The in-app position-size calculator was removed (the bot still prints the lot in alerts from `BALANCE` and `markets.json`). The Office tab now has a "الدعم الفني والتواصل" card (mail icon, light-blue send button that opens the mail app with a prefilled subject, the address with a Copy button that shows "تم النسخ") and an improved pre-entry checklist (dividers, tinted boxes, readiness counter and bar, reset).
