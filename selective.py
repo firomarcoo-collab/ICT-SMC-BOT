@@ -810,6 +810,8 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     ok_c, strong, why = confirmation(c15 if m15_conf else m5, side, cfg.strong_body_frac)
     checks = res["checks"]
     checks["confirm"] = ok_c
+    checks["confirm_m5"] = bool(confirmation(m5, side, cfg.strong_body_frac)[0])      # reporting only: the closed M5 and the closed M15 candle both
+    checks["confirm_m15"] = bool(confirmation(c15, side, cfg.strong_body_frac)[0])   # agree with the side (used by the protocol grade, changes no decision)
     if not ok_c:
         res["reasons"].append(why.replace("M5", "M15") if m15_entry else why)
         return res

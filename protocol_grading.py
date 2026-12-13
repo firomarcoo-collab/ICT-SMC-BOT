@@ -232,6 +232,7 @@ def evaluate(res, now_ts, ctx=None, balance=0.0, rows=None, contract=None, spec=
     want = "up" if side == "buy" else "down"
     primary = {"kill_zone": zone_name is not None, "liquidity_sweep": bool(c.get("liquidity")), "mss_and_fvg_ob": bool(c.get("bos_mss") and c.get("fvg_ob")),
                "htf_alignment": bool(c.get("htf") or (tr.get("h4") == want and tr.get("h1") == want)),
+               "m15_m5_confirmation": bool(c.get("confirm_m15") is True and c.get("confirm_m5") is True),
                "not_equilibrium_or_wrong_half": pdz["ok"] is not False, "daily_breaker_clear": not br["halt"]}
     risk = abs(entry - sl) if entry is not None and sl is not None else 0
     secondary = {"asian_or_pdh_sweep": any(s["kind"] in ("asian", "pdh_pdl") for s in sweeps) if ctx else None,
@@ -243,13 +244,23 @@ def evaluate(res, now_ts, ctx=None, balance=0.0, rows=None, contract=None, spec=
     steps = ladder(side, entry, sl, tp2) if entry is not None and sl is not None and risk else []
     return {"grade": g["grade"], "verdict": "REJECT" if g["grade"] == "REJECT" else "ACCEPT", "failed": g["failed"], "missing": g["missing"], "primary": primary,
             "secondary": secondary, "kill_zone": zone_text, "pd": pdz, "breaker": br, "risk": risk_info, "ladder": steps, "side": side,
-            "sweeps": [s["level"] for s in sweeps]}
+            "sweeps": [s["level"] for s in sweeps], "skill": skill_confluence(primary)}
 
 
-CHECK_TEXT = {"kill_zone": "Kill zone", "liquidity_sweep": "Liquidity sweep", "mss_and_fvg_ob": "MSS / CHoCH + FVG or OB", "htf_alignment": "H4 / H1 alignment",
+CHECK_TEXT = {"kill_zone": "Kill zone", "liquidity_sweep": "Liquidity sweep", "mss_and_fvg_ob": "MSS / CHoCH + FVG or OB", "htf_alignment": "H4 / H1 alignment", "m15_m5_confirmation": "Closed M15 and M5 candles both confirm",
               "not_equilibrium_or_wrong_half": "Right half of the range (not 45-55%)", "daily_breaker_clear": "Daily breaker clear (under 2 losses in a row)",
               "asian_or_pdh_sweep": "Asian / PDH / PDL swept", "premium_discount_confirmed": "Premium / discount confirmed", "displacement_strong": "Strong displacement",
               "target_1_to_4": "Target reaches 1:4"}
+
+
+def skill_confluence(primary):
+    """The analyst-skill 4/4 view of the same facts: HTF bias, liquidity sweep, true body break + FVG/OB, session + closed M15/M5 confirmation.
+    4/4 = ENTER, 3/4 = WAIT (names the missing one), fewer = IGNORE. Information, it decides nothing by itself."""
+    items = [("HTF bias", primary["htf_alignment"]), ("Liquidity sweep", primary["liquidity_sweep"]), ("Body break (MSS) + FVG/OB", primary["mss_and_fvg_ob"]),
+             ("Session + closed M15/M5 confirmation", primary["kill_zone"] and primary["m15_m5_confirmation"])]
+    n = sum(1 for _, v in items if v)
+    missing = [k for k, v in items if not v]
+    return {"count": n, "items": items, "decision": "ENTER" if n == 4 else "WAIT" if n == 3 else "IGNORE", "missing": missing}
 
 
 def format_block(rep, symbol, digits=2, enforce_on=None):
@@ -260,6 +271,9 @@ def format_block(rep, symbol, digits=2, enforce_on=None):
            f"Symbol: {symbol} | Direction: {str(rep['side']).upper()} | {rep['kill_zone']}"]
     for k, v in {**rep["primary"], **rep["secondary"]}.items():
         out.append(f"{box(v)} {CHECK_TEXT[k]}")
+    sk = rep.get("skill")
+    if sk:
+        out.append(f"Analyst 4/4 view: {sk['count']}/4 -> {sk['decision']}" + (f" (missing: {', '.join(sk['missing'])})" if sk["missing"] else ""))
     if rep["pd"].get("reason"):
         out.append(f"Range: {rep['pd']['reason']}")
     if rep["failed"]:

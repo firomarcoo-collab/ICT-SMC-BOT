@@ -102,7 +102,7 @@ def test_asian_range_and_sweeps():
 
 def fake_res(**over):
     m = {"entry": 1920.0, "sl": 1910.0, "tp2": 1965.0, "leg": {"low": 1900.0, "high": 2100.0},
-         "checks": {"liquidity": True, "bos_mss": True, "fvg_ob": True, "htf": True}, "score_parts": {"displacement": 12}, "trends": {"h4": "up", "h1": "up"}}
+         "checks": {"liquidity": True, "bos_mss": True, "fvg_ob": True, "htf": True, "confirm_m5": True, "confirm_m15": True}, "score_parts": {"displacement": 12}, "trends": {"h4": "up", "h1": "up"}}
     m.update(over)
     return {"side": "buy", "main": m}
 
@@ -147,3 +147,17 @@ def test_enforce_holds_a_rejected_signal_as_wait(monkeypatch):
     assert ue.run_market("XAUUSD", NOW) is None
     st = ue._load()
     assert st["stats"]["protocol_blocked"] == 1 and "protocol reject" in st["decision"]["XAUUSD"]["reasons"][0]
+
+
+def test_m15_and_m5_must_both_confirm_and_the_analyst_4_of_4_view():
+    ctx = {"sweeps": [{"side": "buy", "level": "Asian low", "kind": "asian"}]}
+    ok = pg.evaluate(fake_res(), ts(11, 0), ctx, 10000, [], 100)
+    assert ok["skill"]["count"] == 4 and ok["skill"]["decision"] == "ENTER" and "Analyst 4/4 view: 4/4 -> ENTER" in pg.format_block(ok, "XAUUSD")
+    c = dict(fake_res()["main"]["checks"], confirm_m5=False)
+    bad = pg.evaluate(fake_res(checks=c), ts(11, 0), ctx, 10000, [], 100)
+    assert bad["verdict"] == "REJECT" and "m15_m5_confirmation" in bad["failed"] and bad["skill"]["decision"] == "WAIT"
+    assert "Session + closed M15/M5 confirmation" in bad["skill"]["missing"]
+    old = fake_res(checks={k: v for k, v in c.items() if not k.startswith("confirm_m")})                # a setup from before the flags: unknown is not a pass
+    assert pg.evaluate(old, ts(11, 0), ctx, 10000, [], 100)["verdict"] == "REJECT"
+    off = pg.evaluate(fake_res(), ts(13, 0), ctx, 10000, [], 100)
+    assert off["skill"]["decision"] == "WAIT" and off["skill"]["count"] == 3

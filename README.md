@@ -775,3 +775,6 @@ The Trades page has three chips: Alerts / Open / Closed. Each trade card shows E
 
 ### Android app: system status and trade details
 Home has a "حالة النظام الآن" card: Amman kill zone (or outside), today's loss streak vs the 2-loss breaker, per market the Asian range, the liquidity sweeps found and the newest extra-strategy ideas, and the protocol A+ / B / reject counters. Each trade card has an expandable "تفاصيل التحليل" with the full alert text (checklist, risk / lot, TP ladder, entry plan). Data: `app_snapshot.record_protocol` and the stored alert text.
+
+### M15 + M5 confirmation and the analyst 4/4 view
+The main chain now records `confirm_m5` and `confirm_m15` (closed candle of each timeframe agrees with the side; reporting only, no decision changed). The protocol grade requires BOTH (a new required item), and the alert block adds `Analyst 4/4 view`: HTF bias, liquidity sweep, body break + FVG/OB, session + closed M15/M5 confirmation. 4/4 = ENTER, 3/4 = WAIT (names the missing item), less = IGNORE. Information only while `PROTOCOL_ENFORCE=0`.
