@@ -36,14 +36,35 @@ import java.util.Locale
  * nothing is invented, and a small journal is labelled as too small to judge. The app only shows signals: it never places an order.
  */
 class MainActivity : Activity() {
-    private val BG = 0xFF0B1220.toInt()
-    private val CARD = 0xFF111A2B.toInt()
-    private val LINE = 0xFF1F3A33.toInt()
-    private val GREEN = 0xFF19C37D.toInt()
-    private val RED = 0xFFE05C5C.toInt()
-    private val GOLD = 0xFFE0B04C.toInt()
-    private val TEXT = 0xFFFFFFFF.toInt()
-    private val MUTED = 0xFF8A94A6.toInt()
+    private var BG = 0xFF0B1220.toInt()
+    private var CARD = 0xFF111A2B.toInt()
+    private var LINE = 0xFF1F3A33.toInt()
+    private var GREEN = 0xFF19C37D.toInt()      // the accent colour of the chosen theme
+    private var RED = 0xFFE05C5C.toInt()
+    private var GOLD = 0xFFE0B04C.toInt()
+    private var TEXT = 0xFFFFFFFF.toInt()
+    private var MUTED = 0xFF8A94A6.toInt()
+    private var ONACC = ONACC      // text on an accent-coloured button
+    private var NAVSEL = 0xFF123127.toInt()     // selected tab background
+    private var FIELD = 0xFF0E1626.toInt()      // input field background
+    private var radiusScale = 1.0f              // corner style: round / medium / sharp
+    private var themeName = "green"
+
+    /** Colour themes: [bg, card, line, accent, gold, red, text, muted, onAccent, navSelected, field]. */
+    private val themes = linkedMapOf(
+        "green" to longArrayOf(0xFF0B1220, 0xFF111A2B, 0xFF1F3A33, 0xFF19C37D, 0xFFE0B04C, 0xFFE05C5C, 0xFFFFFFFF, 0xFF8A94A6, 0xFF04140D, 0xFF123127, 0xFF0E1626),
+        "blue" to longArrayOf(0xFF0A1020, 0xFF111B33, 0xFF1E3A6B, 0xFF4C8DFF, 0xFFE0B04C, 0xFFE05C5C, 0xFFFFFFFF, 0xFF8A94A6, 0xFF04101F, 0xFF14284D, 0xFF0D1730),
+        "gold" to longArrayOf(0xFF0F0D08, 0xFF1A160C, 0xFF3D3318, 0xFFE0B04C, 0xFF19C37D, 0xFFE05C5C, 0xFFFFFFFF, 0xFF9A927F, 0xFF1A1405, 0xFF2E2610, 0xFF140F06),
+        "light" to longArrayOf(0xFFF4F6FA, 0xFFFFFFFF, 0xFFD9E0EA, 0xFF0F9D65, 0xFFB7791F, 0xFFD64545, 0xFF101828, 0xFF667085, 0xFFFFFFFF, 0xFFE3F4EC, 0xFFF1F4F9)
+    )
+    private val themeLabels = linkedMapOf("green" to "أخضر داكن", "blue" to "أزرق ليلي", "gold" to "ذهبي", "light" to "فاتح")
+    private val shapeLabels = linkedMapOf(1.0f to "دائري", 0.5f to "متوسط", 0.15f to "حاد")
+
+    private fun applyTheme() {
+        val t = themes[themeName] ?: themes.getValue("green")
+        BG = t[0].toInt(); CARD = t[1].toInt(); LINE = t[2].toInt(); GREEN = t[3].toInt(); GOLD = t[4].toInt(); RED = t[5].toInt()
+        TEXT = t[6].toInt(); MUTED = t[7].toInt(); ONACC = t[8].toInt(); NAVSEL = t[9].toInt(); FIELD = t[10].toInt()
+    }
 
     private lateinit var prefs: SharedPreferences
     private val handler = Handler(Looper.getMainLooper())
@@ -70,7 +91,7 @@ class MainActivity : Activity() {
 
     private fun shape(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = dp(radius).toFloat()
+        cornerRadius = dp(radius).toFloat() * radiusScale
         if (stroke != null) setStroke(dp(1), stroke)
     }
 
@@ -91,8 +112,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("kenan", Context.MODE_PRIVATE)
+        themeName = prefs.getString("theme", "green") ?: "green"
+        radiusScale = prefs.getFloat("radius", 1.0f)
+        applyTheme()
         window.statusBarColor = BG
         window.navigationBarColor = BG
+        if (themeName == "light" && Build.VERSION.SDK_INT >= 23) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -110,7 +135,7 @@ class MainActivity : Activity() {
             setTextColor(GREEN)
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = shape(CARD, 40, GREEN)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(CARD); setStroke(dp(1), GREEN) }
             layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginEnd = dp(14) }
         }
         header.addView(avatar)
@@ -153,7 +178,7 @@ class MainActivity : Activity() {
         pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
         navs.forEachIndexed { k, t ->
             t.setTextColor(if (k == i) GREEN else MUTED)
-            t.background = if (k == i) shape(0xFF123127.toInt(), 18) else null
+            t.background = if (k == i) shape(NAVSEL, 18) else null
         }
     }
 
@@ -174,7 +199,7 @@ class MainActivity : Activity() {
         statusPill = tv("", 13f, GREEN, true).apply { setPadding(0, dp(10), 0, dp(6)) }
         top.addView(statusPill)
         toggle = Button(this).apply {
-            setTextColor(0xFF04140D.toInt())
+            setTextColor(ONACC)
             background = shape(GREEN, 14)
             setOnClickListener { onToggle() }
         }
@@ -321,7 +346,7 @@ class MainActivity : Activity() {
         val c = card(GREEN)
         chartTitle = tv("", 16f, TEXT, true)
         c.addView(chartTitle)
-        chartView = ChartView(this)
+        chartView = ChartView(this).apply { setColors(LINE, MUTED, GREEN, RED) }
         c.addView(chartView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)).apply { setMargins(0, dp(10), 0, dp(6)) })
         chartNote = tv("", 11f, MUTED)
         c.addView(chartNote)
@@ -342,7 +367,7 @@ class MainActivity : Activity() {
         if (chartMarket == null || !keys.contains(chartMarket)) chartMarket = keys.first()
         for (k in keys) {
             val on = k == chartMarket
-            chartChips.addView(tv(k, 13f, if (on) 0xFF04140D.toInt() else TEXT, true).apply {
+            chartChips.addView(tv(k, 13f, if (on) ONACC else TEXT, true).apply {
                 background = shape(if (on) GREEN else CARD, 16, LINE)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) }
@@ -374,7 +399,7 @@ class MainActivity : Activity() {
                 setTextColor(TEXT)
                 setHintTextColor(MUTED)
                 setText(prefs.getString("lot_$k", if (k == "risk") "0.5" else ""))
-                background = shape(0xFF0E1626.toInt(), 12, LINE)
+                background = shape(FIELD, 12, LINE)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
             }
@@ -383,7 +408,7 @@ class MainActivity : Activity() {
         }
         c.addView(Button(this).apply {
             text = "احسب"
-            setTextColor(0xFF04140D.toInt())
+            setTextColor(ONACC)
             background = shape(GREEN, 14)
             setOnClickListener { calcLot() }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(10), 0, 0) }
@@ -437,12 +462,22 @@ class MainActivity : Activity() {
         val c = card()
         c.addView(tv("الإعدادات (كلها اختيارية)", 16f, TEXT, true))
         addField(c, "SYMBOLS", "الأسواق، مثال: XAUUSD,US100,US30,BTCUSD (فارغ = الافتراضي)", "")
-        addField(c, "TELEGRAM_TOKEN", "Telegram bot token", "")
-        addField(c, "TELEGRAM_CHAT_ID", "Telegram chat id", "")
         addField(c, "TWELVEDATA_API_KEY", "مفتاح Twelve Data المجاني", "")
         addField(c, "ALERT_LANG", "لغة التنبيهات: ar أو en", "en")
         c.addView(tv("تُحفظ الإعدادات عند الضغط على «تفعيل». أوقف البوت ثم فعّله ليأخذ التغيير.", 11f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(c)
+
+        val look = card()
+        look.addView(tv("المظهر", 16f, TEXT, true))
+        look.addView(tv("الألوان", 12f, MUTED).apply { setPadding(0, dp(8), 0, dp(2)) })
+        val colors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((k, label) in themeLabels) colors.addView(chip(label, k == themeName) { prefs.edit().putString("theme", k).apply(); recreate() })
+        look.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(colors) })
+        look.addView(tv("شكل الزوايا", 12f, MUTED).apply { setPadding(0, dp(8), 0, dp(2)) })
+        val shapes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((k, label) in shapeLabels) shapes.addView(chip(label, k == radiusScale) { prefs.edit().putFloat("radius", k).apply(); recreate() })
+        look.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(shapes) })
+        col.addView(look)
 
         val b = card()
         b.addView(tv("العمل في الخلفية", 16f, TEXT, true))
@@ -457,6 +492,13 @@ class MainActivity : Activity() {
         return scroll(col)
     }
 
+    private fun chip(label: String, on: Boolean, click: () -> Unit): TextView = tv(label, 13f, if (on) ONACC else TEXT, true).apply {
+        background = shape(if (on) GREEN else CARD, 16, LINE)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+        setOnClickListener { click() }
+    }
+
     private fun addField(parent: LinearLayout, key: String, hint: String, def: String) {
         val e = EditText(this).apply {
             this.hint = hint
@@ -465,7 +507,7 @@ class MainActivity : Activity() {
             textSize = 13f
             setTextColor(TEXT)
             setHintTextColor(MUTED)
-            background = shape(0xFF0E1626.toInt(), 12, LINE)
+            background = shape(FIELD, 12, LINE)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
         }

@@ -15,6 +15,18 @@ class ChartView(ctx: Context) : View(ctx) {
     private val grid = Paint().apply { color = 0xFF1F2A3D.toInt(); strokeWidth = 2f }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8A94A6.toInt(); textSize = 28f }
 
+    private var up = 0xFF19C37D.toInt()
+    private var down = 0xFFE05C5C.toInt()
+
+    /** Colours follow the chosen theme. */
+    fun setColors(grid: Int, label: Int, up: Int, down: Int) {
+        this.grid.color = grid
+        this.label.color = label
+        this.up = up
+        this.down = down
+        invalidate()
+    }
+
     fun setData(v: List<Double>) {
         values = v
         invalidate()
@@ -32,8 +44,7 @@ class ChartView(ctx: Context) : View(ctx) {
         val lo = values.min()
         val hi = values.max()
         val span = if (hi - lo < 1e-9) 1.0 else hi - lo
-        val up = values.last() >= values.first()
-        val color = if (up) 0xFF19C37D.toInt() else 0xFFE05C5C.toInt()
+        val color = if (values.last() >= values.first()) up else down
         line.color = color
         fill.color = Color.argb(40, Color.red(color), Color.green(color), Color.blue(color))
         val pad = 36f
