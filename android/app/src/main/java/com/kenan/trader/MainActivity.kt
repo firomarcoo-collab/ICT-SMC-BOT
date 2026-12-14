@@ -459,6 +459,13 @@ class MainActivity : Activity() {
             c.addView(tv("لماذا هذه الصفقة؟", 12f, TEXT, true).apply { setPadding(0, dp(6), 0, dp(2)) })
             for (i in 0 until Math.min(3, why.length())) c.addView(tv("• " + why.optString(i), 12f, MUTED))
         }
+        val sk = o.optJSONObject("skill")
+        if (sk != null && !sk.isNull("count")) {
+            val dec = when (sk.optString("decision")) { "ENTER" -> "ادخل"; "WAIT" -> "انتظر"; else -> "تجاهل" }
+            val miss = sk.optJSONArray("missing")
+            val names = if (miss != null && miss.length() > 0) " (ينقص: " + (0 until miss.length()).joinToString("، ") { miss.optString(it) } + ")" else ""
+            c.addView(tv("المحلل 4/4: ${sk.optInt("count")}/4 ← $dec$names", 12f, if (sk.optString("decision") == "ENTER") GREEN else GOLD, true).apply { setPadding(0, dp(6), 0, 0) })
+        }
         val extra = ArrayList<String>()
         if (o.optString("agree").isNotEmpty() && o.optString("agree") != "null") extra.add("${o.optString("agree")} أنظمة موافقة")
         if (!o.isNull("risk_pct")) extra.add("المخاطرة ${o.optDouble("risk_pct")}%" + (if (!o.isNull("lot")) "  |  اللوت ${String.format(Locale.US, "%.2f", o.optDouble("lot"))}" else ""))
@@ -635,6 +642,7 @@ class MainActivity : Activity() {
     private fun buildOffice(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(supportCard())
+        col.addView(skillsCard())
         col.addView(checklistCard())
 
         val r = card()
@@ -709,6 +717,45 @@ class MainActivity : Activity() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("email", SUPPORT_EMAIL))
         android.widget.Toast.makeText(this, "تم النسخ", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** Rule-based, offline versions of the trading skills (no AI service, no key): performance review, analyst 4/4 view, health check. */
+    private fun skillsCard(): View {
+        val k = card(GOLD)
+        k.addView(tv("مهارات التداول", 16f, TEXT, true))
+        k.addView(tv("نسخ مبنية على قواعد ثابتة داخل التطبيق. مهارات Claude نفسها (تحليل لقطة شاشة، حساب اللوت) تُستخدم في محادثة Claude.", 11f, MUTED))
+        val s = snapshot()
+        fun section(title: String, body: String) {
+            val b = tv(body, 12f, MUTED).apply { visibility = View.GONE; setPadding(0, dp(6), 0, dp(4)) }
+            k.addView(tv("$title ▾", 14f, GREEN, true).apply {
+                setPadding(0, dp(12), 0, dp(2))
+                setOnClickListener { b.visibility = if (b.visibility == View.GONE) View.VISIBLE else View.GONE }
+            })
+            k.addView(b)
+        }
+        section("مراجعة الأداء", s?.optJSONObject("stats")?.optString("review")?.takeIf { it.isNotEmpty() && it != "null" } ?: "تظهر بعد أول فحص للسجل.")
+        val open = s?.optJSONObject("trades")?.optJSONArray("open")
+        val analyst = StringBuilder()
+        if (open != null && open.length() > 0) {
+            for (i in 0 until open.length()) {
+                val t = open.getJSONObject(i)
+                val sk = t.optJSONObject("skill") ?: continue
+                val miss = sk.optJSONArray("missing")
+                analyst.append("${t.optString("market")} ${t.optString("side").uppercase()}: ${sk.optInt("count")}/4 ← ${sk.optString("decision")}")
+                if (miss != null && miss.length() > 0) analyst.append(" (ينقص: " + (0 until miss.length()).joinToString("، ") { miss.optString(it) } + ")")
+                analyst.append("\n")
+            }
+        }
+        section("محلل الصفقات (4/4)", if (analyst.isNotEmpty()) analyst.toString().trim() + "\n\n4/4 دخول، 3/4 انتظار، أقل تجاهل. معلومات وليست أمرًا." else "لا توجد صفقة مفتوحة الآن.")
+        val health = StringBuilder()
+        val updated = s?.optLong("updated", 0L) ?: 0L
+        val age = if (updated > 0) (System.currentTimeMillis() / 1000 - updated) / 60 else -1L
+        health.append(if (age < 0) "• لم يفحص البوت الأسواق بعد (فعّله من الرئيسية).\n" else if (age > 30) "• آخر فحص قبل $age دقيقة: قد يكون السوق مغلقًا أو الخدمة متوقفة.\n" else "• آخر فحص قبل $age دقيقة: يعمل.\n")
+        health.append(if ((prefs.getString("TWELVEDATA_API_KEY", "") ?: "").isEmpty()) "• لا يوجد مفتاح Twelve Data: US100 وUS30 تعتمد على مصادر احتياطية.\n" else "• مفتاح Twelve Data موجود.\n")
+        val err = File(filesDir, "bot_error.txt")
+        health.append(if (err.exists() && err.length() > 0) "• آخر خطأ: " + err.readText().take(200) else "• لا أخطاء مسجلة للبوت.")
+        section("فحص التشغيل", health.toString())
+        return k
     }
 
     /** Pre-entry checklist: light dividers, accent-tinted boxes, and a readiness counter + bar (ticked / total). */

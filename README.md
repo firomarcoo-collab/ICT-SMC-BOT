@@ -798,3 +798,6 @@ In the app each trade card shows a BUY / SELL badge, Grade, status, tap-to-copy 
 
 ### Chart (15 Dec)
 The Chart tab now draws the last 60 closed M15 candles as candlesticks (`app_snapshot.record_price` stores them), with dashed Entry / SL / TP1 / TP2 lines of the newest open signal. Open trade cards have a 'فتح الشارت' button that jumps to that market's chart.
+
+### Trading skills in the app (15 Dec)
+Office tab has a 'مهارات التداول' card with offline, rule-based versions of the skills (no AI service or key): performance review (`review.build`, Arabic, from the journal), analyst 4/4 per open trade (stored with the signal) and a health check (last scan age, Twelve Data key, last bot error). Trade cards show the analyst 4/4 line. The real Claude skills (screenshot analysis, lot size) stay in Claude chat.

@@ -131,3 +131,10 @@ def test_price_record_keeps_the_last_60_closed_candles_for_the_chart():
     snap.record_price("XAUUSD", bars(100), 1000)
     c = snap._load()["prices"]["XAUUSD"]["candles"]
     assert len(c) == 60 and all(len(x) == 4 and x[1] >= x[2] for x in c)
+
+
+def test_stats_carry_the_offline_performance_review(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_SNAPSHOT_FILE", str(tmp_path / "s.json"))
+    snap.record_stats(str(tmp_path / "results.csv"), 5000)
+    d = json.load(open(tmp_path / "s.json"))
+    assert "لا توجد صفقات" in d["stats"]["review"]

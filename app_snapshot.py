@@ -72,6 +72,11 @@ def record_stats(results_csv, now_ts=None, min_interval=300):
                 wk["total_r"] = round(wk["total_r"] + rr, 2)
         d["stats"] = {"week": wk, "trades": m["trades"], "wins": m["wins"], "losses": m["trades"] - m["wins"], "win_rate": round(m["win_rate"], 1),
                       "total_r": round(m["total_r"], 2), "enough": m["trades"] >= MIN_SAMPLE, "min_sample": MIN_SAMPLE, "ts": now}
+        try:
+            import review
+            d["stats"]["review"] = review.build(rows, lang="ar")        # the performance-review skill, rule based, offline
+        except Exception:                                          # noqa: BLE001
+            pass
         _save(d)
     except Exception:                                              # noqa: BLE001
         pass
@@ -90,7 +95,7 @@ def trade_rows(state, now_ts):
         hist = (life.get(sid) or {}).get("history") or []
         row = {"id": sid, "market": a.get("market"), "side": a.get("side"), "entry": a.get("entry"), "sl": a.get("sl"), "tp1": a.get("tp1"), "tp2": a.get("tp2"),
                "ts": a.get("ts"), "expires": a.get("expires"), "state": st, "grade": a.get("grade"), "agree": a.get("agree"), "ladder": a.get("ladder"), "why_ar": a.get("why_ar"),
-               "risk_pct": a.get("risk_pct"), "lot": a.get("lot"),
+               "risk_pct": a.get("risk_pct"), "lot": a.get("lot"), "skill": a.get("skill"),
                "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None, "text": a.get("text")}
         lt = a.get("lt") or {}
         row["ladder_state"], row["ladder_r"], row["ladder_hits"] = lt.get("state"), lt.get("r"), lt.get("hits")

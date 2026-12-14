@@ -140,6 +140,7 @@ def test_confirmed_alert_shows_protocol_block_and_blocks_nothing_by_default(monk
     assert st["protocol_checked"] == 1 and st.get("protocol_blocked", 0) == 0
     act = list(ue._load()["active"].values())[0]
     assert len(act["ladder"]) == 3 and act["ladder"][0] != act["ladder"][2] and isinstance(act["why_ar"], list) and act["grade"] in ("A+", "B", "REJECT")
+    assert act["skill"]["decision"] in ("ENTER", "WAIT", "IGNORE") and 0 <= act["skill"]["count"] <= 4
 
 
 def test_enforce_holds_a_rejected_signal_as_wait(monkeypatch):
