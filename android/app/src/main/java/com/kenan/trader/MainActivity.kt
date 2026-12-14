@@ -463,6 +463,12 @@ class MainActivity : Activity() {
         if (o.optString("agree").isNotEmpty() && o.optString("agree") != "null") extra.add("${o.optString("agree")} أنظمة موافقة")
         if (!o.isNull("risk_pct")) extra.add("المخاطرة ${o.optDouble("risk_pct")}%" + (if (!o.isNull("lot")) "  |  اللوت ${String.format(Locale.US, "%.2f", o.optDouble("lot"))}" else ""))
         if (extra.isNotEmpty()) c.addView(tv(extra.joinToString("  |  "), 12f, TEXT).apply { setPadding(0, dp(6), 0, 0) })
+        if (!closed) c.addView(tv("فتح الشارت ◂", 13f, GREEN, true).apply {
+            background = shape(FIELD, 12, GREEN)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
+            setOnClickListener { chartMarket = o.optString("market"); show(2); renderChart(snapshot()) }
+        })
         val detail = o.optString("text")
         if (detail.isNotEmpty() && detail != "null") {
             val body = tv(detail, 11f, MUTED).apply { visibility = View.GONE; setPadding(0, dp(6), 0, 0) }
@@ -583,7 +589,7 @@ class MainActivity : Activity() {
         chartChips.removeAllViews()
         if (prices == null || prices.length() == 0) {
             chartTitle.text = "الشارت"
-            chartView.setData(emptyList()); chartView.setLevels(emptyList())
+            chartView.setData(emptyList()); chartView.setCandles(emptyList()); chartView.setLevels(emptyList())
             chartNote.text = "بانتظار أول فحص للأسواق بعد التفعيل."
             return
         }
@@ -604,6 +610,13 @@ class MainActivity : Activity() {
         if (arr != null) for (i in 0 until arr.length()) vals.add(arr.getDouble(i))
         chartTitle.text = chartMarket + "  " + String.format(Locale.US, "%.2f", p.optDouble("price"))
         chartView.setData(vals)
+        val ca = p.optJSONArray("candles")
+        val cs = ArrayList<DoubleArray>()
+        if (ca != null) for (i in 0 until ca.length()) {
+            val r = ca.optJSONArray(i) ?: continue
+            if (r.length() == 4) cs.add(doubleArrayOf(r.getDouble(0), r.getDouble(1), r.getDouble(2), r.getDouble(3)))
+        }
+        chartView.setCandles(cs)
         // the entry / stop / targets of the confirmed signals still followed on this market, drawn on the chart
         val lv = ArrayList<Triple<Double, String, Int>>()
         val open = s?.optJSONObject("trades")?.optJSONArray("open")
@@ -615,7 +628,7 @@ class MainActivity : Activity() {
             break                                                   // the newest open signal only
         }
         chartView.setLevels(lv)
-        chartNote.text = "آخر ${vals.size} شمعة M15 مغلقة (نحو 24 ساعة) من بيانات البوت. للمعلومة فقط وليست إشارة."
+        chartNote.text = "شموع M15 المغلقة من بيانات البوت (آخر ${if (cs.size >= 2) cs.size else vals.size} شمعة)، وخطوط Entry / SL / TP للإشارة المفتوحة. للمعلومة فقط وليست إشارة."
     }
 
     // ------------------------------------------------------------------------------ Office

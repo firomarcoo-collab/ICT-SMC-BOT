@@ -41,6 +41,13 @@ class ChartView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
+    private var candles: List<DoubleArray> = emptyList()                   // [open, high, low, close]; drawn as candlesticks when present
+
+    fun setCandles(c: List<DoubleArray>) {
+        candles = c
+        invalidate()
+    }
+
     fun setData(v: List<Double>) {
         values = v
         invalidate()
@@ -55,8 +62,9 @@ class ChartView(ctx: Context) : View(ctx) {
             c.drawText("لا توجد بيانات بعد", 24f, h / 2, label)
             return
         }
-        val lo = (values + levels.map { it.first }).min()
-        val hi = (values + levels.map { it.first }).max()
+        val body = if (candles.size >= 2) candles.flatMap { listOf(it[1], it[2]) } else values
+        val lo = (body + levels.map { it.first }).min()
+        val hi = (body + levels.map { it.first }).max()
         val span = if (hi - lo < 1e-9) 1.0 else hi - lo
         val color = if (values.last() >= values.first()) up else down
         line.color = color
@@ -69,8 +77,26 @@ class ChartView(ctx: Context) : View(ctx) {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         val area = Path(path).apply { lineTo(w, h); lineTo(0f, h); close() }
-        c.drawPath(area, fill)
-        c.drawPath(path, line)
+        if (candles.size >= 2) {
+            val n = candles.size
+            val cw = w / n
+            val wick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.5f }
+            val bodyP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            fun yOf(p: Double) = pad + (h - 2 * pad) * (1 - ((p - lo) / span)).toFloat()
+            candles.forEachIndexed { i, k ->
+                val col = if (k[3] >= k[0]) up else down
+                wick.color = col
+                bodyP.color = col
+                val x = cw * i + cw / 2
+                c.drawLine(x, yOf(k[1]), x, yOf(k[2]), wick)
+                val top = yOf(Math.max(k[0], k[3]))
+                val bot = yOf(Math.min(k[0], k[3]))
+                c.drawRect(x - cw * 0.32f, top, x + cw * 0.32f, if (bot - top < 2f) top + 2f else bot, bodyP)
+            }
+        } else {
+            c.drawPath(area, fill)
+            c.drawPath(path, line)
+        }
         for ((price, name, col) in levels) {
             val y = pad + (h - 2 * pad) * (1 - ((price - lo) / span)).toFloat()
             levelPaint.color = col

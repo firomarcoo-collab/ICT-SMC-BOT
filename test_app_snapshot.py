@@ -125,3 +125,9 @@ def test_ladder_state_moves_trades_between_open_and_closed():
     assert [(r["id"], r["state"]) for r in op] == [("a", "TP1_HIT"), ("d", "CONFIRMED")]
     assert sorted((r["id"], r["state"], r["ladder_r"]) for r in cl) == [("b", "CLOSED_WIN", 3.05), ("c", "CLOSED_SL", -1.0)]
     assert [r["id"] for r in cl][0] == "b"                                               # newest close first
+
+
+def test_price_record_keeps_the_last_60_closed_candles_for_the_chart():
+    snap.record_price("XAUUSD", bars(100), 1000)
+    c = snap._load()["prices"]["XAUUSD"]["candles"]
+    assert len(c) == 60 and all(len(x) == 4 and x[1] >= x[2] for x in c)
