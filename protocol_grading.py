@@ -241,13 +241,25 @@ def evaluate(res, now_ts, ctx=None, balance=0.0, rows=None, contract=None, spec=
     steps = ladder(side, entry, sl, tp2) if entry is not None and sl is not None and risk else []
     return {"grade": g["grade"], "verdict": "REJECT" if g["grade"] == "REJECT" else "ACCEPT", "failed": g["failed"], "missing": g["missing"], "primary": primary,
             "secondary": secondary, "kill_zone": zone_text, "pd": pdz, "breaker": br, "risk": risk_info, "ladder": steps, "side": side,
-            "sweeps": [s["level"] for s in sweeps], "skill": skill_confluence(primary, zone_name is not None)}
+            "sweeps": [s["level"] for s in sweeps], "skill": skill_confluence(primary, zone_name is not None),
+            "score": weighted_score(primary["htf_alignment"], pdz["ok"] is True, primary["liquidity_sweep"], primary["mss_and_fvg_ob"], zone_name is not None,
+                                    (res.get("adaptive") or {}).get("regime"))}
 
 
 CHECK_TEXT = {"in_kill_zone": "Inside a kill zone (outside it the best grade is B)", "liquidity_sweep": "Liquidity sweep", "mss_and_fvg_ob": "MSS / CHoCH + FVG or OB", "htf_alignment": "H4 / H1 alignment", "m15_m5_confirmation": "Closed M15 and M5 candles both confirm",
               "not_equilibrium_or_wrong_half": "Right half of the range (not 45-55%)", "daily_breaker_clear": "Daily breaker clear (under 2 losses in a row)",
               "asian_or_pdh_sweep": "Asian / PDH / PDL swept", "premium_discount_confirmed": "Premium / discount confirmed", "displacement_strong": "Strong displacement",
               }
+
+
+def weighted_score(htf, pd_ok, sweep, mss_poi, in_zone, regime):
+    """0-100 confluence score (observing, alongside the A+/B grade): HTF bias + premium/discount 30 (15 when only one of them holds), liquidity sweep 25,
+    MSS + unmitigated FVG/OB 25, kill zone 10, normal volatility 10 (the adaptive regime is not ABNORMAL / HIGH_VOL / LOW_VOL / UNKNOWN: unknown earns nothing).
+    >= 85 would be A+, 70-84 B, below 70 discarded."""
+    parts = {"htf_pd": 30 if (htf and pd_ok) else 15 if (htf or pd_ok) else 0, "sweep": 25 if sweep else 0, "mss_poi": 25 if mss_poi else 0,
+             "kill_zone": 10 if in_zone else 0, "volatility": 10 if regime in ("STRONG_BULL", "STRONG_BEAR", "RANGE", "REVERSAL") else 0}
+    total = sum(parts.values())
+    return {"total": total, "parts": parts, "grade": "A+" if total >= 85 else "B" if total >= 70 else "DISCARD"}
 
 
 def skill_confluence(primary, in_zone):
@@ -268,6 +280,9 @@ def format_block(rep, symbol, digits=2, enforce_on=None):
            f"Symbol: {symbol} | Direction: {str(rep['side']).upper()} | {rep['kill_zone']}"]
     for k, v in {**rep["primary"], **rep["secondary"]}.items():
         out.append(f"{box(v)} {CHECK_TEXT[k]}")
+    sc = rep.get("score")
+    if sc:
+        out.append(f"Confluence score (observing): {sc['total']}/100 -> {sc['grade']}")
     sk = rep.get("skill")
     if sk:
         out.append(f"Analyst 4/4 view: {sk['count']}/4 -> {sk['decision']}" + (f" (missing: {', '.join(sk['missing'])})" if sk["missing"] else ""))

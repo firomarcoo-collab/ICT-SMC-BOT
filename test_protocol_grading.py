@@ -166,3 +166,23 @@ def test_m15_and_m5_must_both_confirm_and_the_analyst_4_of_4_view():
     assert pg.evaluate(old, ts(11, 0), ctx, 10000, [], 100)["verdict"] == "REJECT"
     off = pg.evaluate(fake_res(), ts(13, 0), ctx, 10000, [], 100)
     assert off["skill"]["decision"] == "WAIT" and off["skill"]["count"] == 3 and off["grade"] == "B"
+
+
+def test_weighted_score_0_to_100_and_decision_bands():
+    s = pg.weighted_score(True, True, True, True, True, "RANGE")
+    assert s["total"] == 100 and s["grade"] == "A+"
+    assert pg.weighted_score(True, True, True, True, False, "RANGE")["total"] == 90
+    b = pg.weighted_score(True, True, True, False, True, "RANGE")                   # 30 + 25 + 0 + 10 + 10 = 75
+    assert b["total"] == 75 and b["grade"] == "B"
+    assert pg.weighted_score(True, False, True, True, True, "RANGE")["parts"]["htf_pd"] == 15
+    low = pg.weighted_score(False, False, True, False, True, "UNKNOWN")             # 0 + 25 + 0 + 10 + 0
+    assert low["total"] == 35 and low["grade"] == "DISCARD"
+    assert pg.weighted_score(True, True, True, True, True, "ABNORMAL")["total"] == 90   # extreme volatility earns nothing
+
+
+def test_the_block_shows_the_score_and_the_signal_stores_it():
+    ctx = {"sweeps": [{"side": "buy", "level": "Asian low", "kind": "asian"}]}
+    res = fake_res()
+    res["adaptive"] = {"regime": "RANGE"}
+    rep = pg.evaluate(res, ts(11, 0), ctx, 10000, [], 100)
+    assert rep["score"]["total"] == 100 and "Confluence score (observing): 100/100 -> A+" in pg.format_block(rep, "XAUUSD")

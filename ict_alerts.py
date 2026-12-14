@@ -222,12 +222,27 @@ def _drop_cache(symbol):
         _CACHE.pop(key, None)
 
 
+CLOSE_CACHE_SEC = {"1h": 3600, "4h": 14400, "1d": 86400}        # slow timeframes only change when a candle CLOSES
+CLOSE_CACHE_SETTLE = 60                                          # a download made in the first minute of a candle may still miss the freshly closed one
+
+
+def _cache_fresh(tf, fetched_at, now):
+    """True when a cached download can still be used. M5 / M15 / M1: younger than CACHE_TTL. H1 / H4 / D1: it was fetched in the SAME candle period as now
+    (and at least CLOSE_CACHE_SETTLE seconds into it), so the free feed is asked once per closed candle. CANDLE_CLOSE_CACHE=0 restores the plain TTL."""
+    if now - fetched_at < CACHE_TTL:
+        return True
+    sec = CLOSE_CACHE_SEC.get(tf)
+    if not sec or os.environ.get("CANDLE_CLOSE_CACHE", "1") == "0":
+        return False
+    return int(fetched_at // sec) == int(now // sec) and (fetched_at % sec) >= CLOSE_CACHE_SETTLE and now - fetched_at < sec
+
+
 def get_candles(inst, tf="5m"):
     """Candles for (symbol, timeframe), re-using a download younger than CACHE_TTL seconds so
-    the alert engines and the selective engine do not hit the free feeds twice."""
+    the alert engines and the selective engine do not hit the free feeds twice. H1 / H4 / D1 are re-downloaded only after a new candle has closed."""
     key = (inst["source"], inst["id"], tf)
     hit = _CACHE.get(key)
-    if hit and time.time() - hit[0] < CACHE_TTL:
+    if hit and _cache_fresh(tf, hit[0], time.time()):
         return list(hit[1])
     candles = _fetch_candles(inst, tf)
     _CACHE[key] = (time.time(), candles)

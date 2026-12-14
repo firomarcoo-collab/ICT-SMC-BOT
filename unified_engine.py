@@ -1012,7 +1012,7 @@ def _protocol_text(d, market, res, digits, now_ts):
         key = "protocol_" + {"A+": "aplus", "B": "b"}.get(rep["grade"], "reject")
         st_[key] = st_.get(key, 0) + 1
         extra = {"ladder": [s["price"] for s in rep["ladder"]], "why_ar": protocol_grading.reasons_ar(rep), "risk_pct": (rep.get("risk") or {}).get("risk_pct"),
-                 "lot": (rep.get("risk") or {}).get("lot")}
+                 "lot": (rep.get("risk") or {}).get("lot"), "score": (rep.get("score") or {}).get("total")}
         return "\n\n" + protocol_grading.format_block(rep, market, digits), rep["grade"], extra
     except Exception:                                              # noqa: BLE001
         return "", None, {}

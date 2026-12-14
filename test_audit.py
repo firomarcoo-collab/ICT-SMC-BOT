@@ -1661,3 +1661,17 @@ def test_a_regular_signal_carries_your_three_choices_and_a_pending_plan(monkeypa
     assert plan["side"] == alert["setup"]["side"] and plan["entry"] == alert["setup"]["entry"] and plan["sl"] == alert["setup"]["sl"]
     assert plan["tps"] and plan["rr"] and "do not chase" in plan["wait"]
     assert decisions.button_args(alert["decision_id"])[1] == "ENTER"
+
+
+def test_slow_timeframes_are_downloaded_once_per_closed_candle(monkeypatch):
+    monkeypatch.delenv("CANDLE_CLOSE_CACHE", raising=False)
+    base = 1_700_000_000 - (1_700_000_000 % 14400)                     # start of an H4 period
+    f = ict_alerts._cache_fresh
+    assert f("4h", base + 120, base + 120 + 3000)                        # same H4 period, made after the settle minute: reused for hours
+    assert f("1h", base + 120, base + 3000)
+    assert not f("1h", base + 120, base + 3600 + 5)                      # a new H1 candle has opened: download again
+    assert not f("4h", base + 10, base + 3000)                           # made in the first minute of the candle: may miss the closed one, not kept
+    assert not f("5m", base + 120, base + 120 + 100)                     # fast timeframes keep the plain 45 s TTL
+    assert f("5m", base + 120, base + 150)
+    monkeypatch.setenv("CANDLE_CLOSE_CACHE", "0")
+    assert not f("4h", base + 120, base + 3000)
