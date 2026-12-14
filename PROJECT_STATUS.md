@@ -255,3 +255,4 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - M15+M5 confirmation flags + analyst 4/4 view in the protocol block (13 Dec). 788 tests pass.
 - Office tab (14 Dec): lot calculator removed from the app; support/contact card and improved checklist added (Kotlin; verified by GitHub Actions only). Python unchanged.
 - Merged verdict card + chart entry/SL/TP lines in the app (14 Dec). Python tests pass; Kotlin verified by Actions.
+- 14 Dec: protocol kill zone became a secondary item (Grade B outside), ladder 1:2/1:3.5/1:5, removed unreachable 1:4 item, trade card with copyable numbers and Arabic reasons. 789 tests pass.

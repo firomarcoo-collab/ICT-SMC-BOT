@@ -928,7 +928,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 d["decision"][market]["reasons"] = [why]
             else:
                 m = res["main"]
-                proto_text, proto_grade = _protocol_text(d, market, res, digits, now_ts)
+                proto_text, proto_grade, proto_extra = _protocol_text(d, market, res, digits, now_ts)
                 d["sent"][res["id"]] = int(now_ts)
                 try:
                     import adaptive_learning_engine as ale
@@ -948,7 +948,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "expires": int(now_ts + valid_minutes() * 60), "early_exit": m.get("early_exit"),
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
                                           "invalidation": m.get("invalidation"), "entry": m["entry"], "tp1": m.get("tp1"), "tp2": m["tp2"],
-                                          "grade": proto_grade, "agree": _agree_short(res, now_ts)}
+                                          "grade": proto_grade, "agree": _agree_short(res, now_ts), **proto_extra}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else "") + proto_text, "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
                 d["active"][res["id"]]["text"] = alert["text"][:6000]         # the app shows the full analysis of each trade
@@ -1006,14 +1006,16 @@ def _protocol_text(d, market, res, digits, now_ts):
         import protocol_grading
         rep = _protocol_report(market, res, now_ts)
         if not rep:
-            return "", None
+            return "", None, {}
         st_ = d.setdefault("stats", {})
         st_["protocol_checked"] = st_.get("protocol_checked", 0) + 1
         key = "protocol_" + {"A+": "aplus", "B": "b"}.get(rep["grade"], "reject")
         st_[key] = st_.get(key, 0) + 1
-        return "\n\n" + protocol_grading.format_block(rep, market, digits), rep["grade"]
+        extra = {"ladder": [s["price"] for s in rep["ladder"]], "why_ar": protocol_grading.reasons_ar(rep), "risk_pct": (rep.get("risk") or {}).get("risk_pct"),
+                 "lot": (rep.get("risk") or {}).get("lot")}
+        return "\n\n" + protocol_grading.format_block(rep, market, digits), rep["grade"], extra
     except Exception:                                              # noqa: BLE001
-        return "", None
+        return "", None, {}
 
 
 def _agree_short(res, now_ts):

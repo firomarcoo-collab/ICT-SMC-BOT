@@ -75,11 +75,10 @@ def test_breaker_two_losses_in_a_row_same_amman_day():
 
 
 def test_ladder():
-    L = pg.ladder("buy", 100, 90, 160)
-    assert [round(s["price"], 2) for s in L[:2]] == [120, 140] and L[0]["share"] == 0.5 and L[1]["share"] == 0.3
-    assert L[2]["price"] == 160 and L[2]["share"] == 0.2
-    S = pg.ladder("sell", 100, 110, 105)
-    assert [s["price"] for s in S[:2]] == [80, 60] and S[2]["price"] is None   # main target is nearer than 1:4: no runner price invented
+    L = pg.ladder("buy", 100, 90)
+    assert [round(s["price"], 2) for s in L] == [120, 135, 150] and [s["share"] for s in L] == [0.5, 0.3, 0.2] and [s["r"] for s in L] == [2.0, 3.5, 5.0]
+    S = pg.ladder("sell", 100, 110, 5)                                      # the old runner argument is ignored: no invented target
+    assert [s["price"] for s in S] == [80, 65, 50]
 
 
 def test_asian_range_and_sweeps():
@@ -110,9 +109,12 @@ def fake_res(**over):
 def test_evaluate_accept_and_reject_paths():
     ctx = {"sweeps": [{"side": "buy", "level": "Asian low", "kind": "asian"}]}
     ok = pg.evaluate(fake_res(), ts(11, 0), ctx, 10000, [], 100)
-    assert ok["grade"] == "A+" and ok["verdict"] == "ACCEPT" and ok["risk"]["lot"] == 0.1
-    out = pg.evaluate(fake_res(), ts(13, 0), ctx, 10000, [], 100)             # outside the kill zones
-    assert out["verdict"] == "REJECT" and "kill_zone" in out["failed"]
+    assert ok["grade"] == "A+" and ok["verdict"] == "ACCEPT" and ok["risk"]["lot"] == 0.1 and "TP3 (1:5)" in pg.format_block(ok, "XAUUSD")
+    assert "داخل نافذة لندن أو نيويورك" in pg.reasons_ar(ok)
+    out = pg.evaluate(fake_res(), ts(13, 0), ctx, 10000, [], 100)             # outside the kill zones: still a trade, at best Grade B, half the risk of A+
+    assert out["grade"] == "B" and out["verdict"] == "ACCEPT" and out["missing"] == ["in_kill_zone"] and out["risk"]["risk_pct"] == 0.5
+    weak = pg.evaluate(fake_res(), ts(13, 0), None, 10000, [], 100)           # outside AND no Asian/PDH sweep known: two secondary items missing
+    assert weak["grade"] == "REJECT"
     mid = pg.evaluate(fake_res(entry=2000.0, sl=1990.0, tp2=2045.0), ts(11, 0), ctx, 10000, [], 100)
     assert mid["pd"]["zone"] == "equilibrium" and mid["verdict"] == "REJECT"
     halted = [row(datetime.fromtimestamp(ts(10, 0), AMMAN), -1), row(datetime.fromtimestamp(ts(10, 40), AMMAN), -1)]
@@ -136,6 +138,8 @@ def test_confirmed_alert_shows_protocol_block_and_blocks_nothing_by_default(monk
     assert a and "UNIFIED CONFIRMED" in a["text"] and "PROTOCOL GRADE (observing only, nothing is blocked)" in a["text"]
     st = ue._load()["stats"]
     assert st["protocol_checked"] == 1 and st.get("protocol_blocked", 0) == 0
+    act = list(ue._load()["active"].values())[0]
+    assert len(act["ladder"]) == 3 and act["ladder"][0] != act["ladder"][2] and isinstance(act["why_ar"], list) and act["grade"] in ("A+", "B", "REJECT")
 
 
 def test_enforce_holds_a_rejected_signal_as_wait(monkeypatch):
@@ -143,6 +147,7 @@ def test_enforce_holds_a_rejected_signal_as_wait(monkeypatch):
     from test_unified_confirm import BUY, go, NOW
     monkeypatch.setenv("PROTOCOL_ENFORCE", "1")
     monkeypatch.setattr(pg, "killzone", lambda t: (None, "outside the kill zones"))
+    monkeypatch.setattr(pg, "grade_setup", lambda p, s: {"grade": "REJECT", "missing": [], "failed": ["liquidity_sweep"]})
     go(BUY, direction="long")
     assert ue.run_market("XAUUSD", NOW) is None
     st = ue._load()
@@ -160,4 +165,4 @@ def test_m15_and_m5_must_both_confirm_and_the_analyst_4_of_4_view():
     old = fake_res(checks={k: v for k, v in c.items() if not k.startswith("confirm_m")})                # a setup from before the flags: unknown is not a pass
     assert pg.evaluate(old, ts(11, 0), ctx, 10000, [], 100)["verdict"] == "REJECT"
     off = pg.evaluate(fake_res(), ts(13, 0), ctx, 10000, [], 100)
-    assert off["skill"]["decision"] == "WAIT" and off["skill"]["count"] == 3
+    assert off["skill"]["decision"] == "WAIT" and off["skill"]["count"] == 3 and off["grade"] == "B"

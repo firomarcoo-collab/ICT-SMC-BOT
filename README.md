@@ -754,11 +754,11 @@ The UNIFIED CONFIRMED alert has an **ENTRY PLAN** block: entry window, "do not c
 ## Institutional protocol grade (Amman time) — observing only by default
 
 `protocol_grading.py` is a thin layer on top of the existing engines (no second detection engine). On every UNIFIED CONFIRMED signal it adds a **PROTOCOL GRADE** block:
-- Kill zones in Amman time: London 10:00–12:00, New York 15:30–18:30 (Asian range 03:00–08:00 is used as a sweep level: Asian high / low, plus PDH / PDL and the structural sweeps already found by `ict_engine`).
-- Required (all): kill zone, liquidity sweep, MSS/CHoCH + FVG or OB, H4/H1 alignment, right half of the range (45–55% equilibrium is blocked), daily breaker clear.
-- Extra (all = **A+**, one missing = **B**, two or more missing = REJECT): Asian/PDH/PDL swept, premium/discount confirmed, strong displacement, target reaches 1:4.
+- Kill zones in Amman time: London 10:00–12:00, New York 15:30–18:30 (Asian range 03:00–08:00 is used as a sweep level: Asian high / low, plus PDH / PDL and the structural sweeps already found by `ict_engine`). Outside a kill zone a setup can still be **Grade B** (the session gate of the main chain still blocks closed or illiquid hours).
+- Required (all): liquidity sweep, MSS/CHoCH + FVG or OB, H4/H1 alignment, closed M15 and M5 confirmation, right half of the range (45–55% equilibrium is blocked), daily breaker clear.
+- Extra (all = **A+**, one missing = **B**, two or more missing = REJECT): inside a kill zone, Asian/PDH/PDL swept, premium/discount confirmed, strong displacement. (A 1:4-target item was removed: the main target is 1:2 so A+ could never be reached with it.)
 - Risk: A+ 1.0% (`PROTOCOL_RISK_APLUS`, cap 2), B 0.5% (`PROTOCOL_RISK_B`), halved after a losing trade the same day; lot from `BALANCE` and the verified spec in `markets.json` (never assumed).
-- Ladder: TP1 1:2 close 50% + stop to break-even by hand, TP2 1:4 close 30%, 20% runner to the HTF liquidity (shown only when the target exists).
+- Ladder (14 Dec decision): TP1 1:2 close 50% + stop to break-even by hand, TP2 1:3.5 close 30%, TP3 1:5 close the last 20%. Pure R multiples of the stop. The lifecycle tracker still follows the main chain targets (1R / 2R).
 - Breaker: 2 consecutive losses in one Amman day stop new signals (works next to the 3% daily loss guard; the stricter wins).
 - Entry is a market order by hand; no pending orders.
 
@@ -784,3 +784,6 @@ The in-app position-size calculator was removed (the bot still prints the lot in
 
 ### Android app: merged verdict and chart levels (14 Dec)
 Home has "الحكم الآن (دمج كل التنبيهات)": per market the module votes side by side, the score against the unified threshold, and one plain result: ENTER (a confirmed signal that is still valid, with Entry / SL / TP1 / TP2), WAIT (what is missing) or IGNORE (conflict or nothing), copied from the unified engine's own decision record (`app_snapshot.verdicts`). A reading older than 30 minutes is marked stale. The Chart tab draws dashed Entry / SL / TP1 / TP2 lines of the newest open (confirmed, still followed) signal of the selected market.
+
+### Trade card (14 Dec)
+In the app each trade card shows a BUY / SELL badge, Grade, status, tap-to-copy Entry / SL / TP1 / TP2 / TP3, the Arabic reasons that triggered it, risk % and lot, and the full analysis. Decisions of 14 Dec: keep the existing confirmation rule (3 of 4 stays information), market orders only (no LIMIT), Grade B allowed outside the kill zones, ladder 1:2 / 1:3.5 / 1:5, Telegram untouched.

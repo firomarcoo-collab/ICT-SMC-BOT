@@ -88,7 +88,8 @@ def trade_rows(state, now_ts):
         st = (life.get(sid) or {}).get("state") or a.get("status")
         hist = (life.get(sid) or {}).get("history") or []
         row = {"id": sid, "market": a.get("market"), "side": a.get("side"), "entry": a.get("entry"), "sl": a.get("sl"), "tp1": a.get("tp1"), "tp2": a.get("tp2"),
-               "ts": a.get("ts"), "expires": a.get("expires"), "state": st, "grade": a.get("grade"), "agree": a.get("agree"),
+               "ts": a.get("ts"), "expires": a.get("expires"), "state": st, "grade": a.get("grade"), "agree": a.get("agree"), "ladder": a.get("ladder"), "why_ar": a.get("why_ar"),
+               "risk_pct": a.get("risk_pct"), "lot": a.get("lot"),
                "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None, "text": a.get("text")}
         if st in OPEN_STATES and a.get("status") not in ("CANCELLED", "EXPIRED"):
             row["valid"] = bool(a.get("expires") and now_ts < a["expires"])

@@ -387,14 +387,43 @@ class MainActivity : Activity() {
     private fun num(v: Double): String =
         if (v.isNaN()) "-" else if (Math.abs(v) >= 1000) String.format(Locale.US, "%.2f", v) else String.format(Locale.US, "%.5f", v).trimEnd('0').trimEnd('.')
 
-    /** One trade card: entry / stop / targets exactly as the bot stored them, plus the protocol grade and the agreement count when they exist. */
+    private fun copyText(label: String, value: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+        android.widget.Toast.makeText(this, "تم نسخ $label", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun badge(text: String, bg: Int, fg: Int): TextView = tv(text, 12f, fg, true).apply {
+        background = shape(bg, 10)
+        setPadding(dp(10), dp(4), dp(10), dp(4))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+    }
+
+    /** A price you can tap to copy. */
+    private fun priceCell(name: String, v: Double, color: Int): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        background = shape(FIELD, 12, LINE)
+        setPadding(dp(6), dp(8), dp(6), dp(8))
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+        addView(tv(name, 11f, MUTED))
+        addView(tv(num(v), 13f, color, true))
+        setOnClickListener { copyText(name, num(v)) }
+    }
+
+    /** One trade card: BUY / SELL badge, grade, live status, tap-to-copy Entry / SL / TP1 / TP2 / TP3, the Arabic reasons, and the full analysis. */
     private fun tradeCard(o: JSONObject, closed: Boolean): View {
         val buy = o.optString("side") == "buy"
         val st = o.optString("state")
         val c = card(if (closed) LINE else if (buy) GREEN else RED)
-        c.addView(tv("${o.optString("market")}  ${if (buy) "BUY" else "SELL"}", 16f, TEXT, true))
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(badge(if (buy) "BUY" else "SELL", if (buy) GREEN else RED, ONACC))
+        head.addView(tv(o.optString("market"), 17f, TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        val g = o.optString("grade")
+        if (g.isNotEmpty() && g != "null") head.addView(badge("Grade $g", GOLD, ONACC))
+        c.addView(head)
         val label = when (st) {
-            "CONFIRMED" -> if (o.optBoolean("valid")) "مؤكدة وصالحة للدخول" else "مؤكدة، انتهت مهلة الدخول (تابع إدارتها فقط)"
+            "CONFIRMED" -> if (o.optBoolean("valid")) "مؤكدة وصالحة للدخول (أمر سوق بيدك)" else "مؤكدة، انتهت مهلة الدخول (تابع إدارتها فقط)"
             "WARNING" -> "تحذير: التأكيد ضعف، أدِرها بنفسك"
             "ACTIVE_BE" -> "وصلت TP1: الوقف عند الدخول (Break-even)"
             "TP_HIT" -> "وصلت الهدف"
@@ -403,14 +432,30 @@ class MainActivity : Activity() {
             "EXPIRED" -> "انتهت صلاحيتها"
             else -> st
         }
-        c.addView(tv(label, 13f, if (st == "TP_HIT") GREEN else if (st == "LOSS") RED else GOLD, true))
-        val plan = StringBuilder("Entry ${num(o.optDouble("entry", Double.NaN))}  |  SL ${num(o.optDouble("sl", Double.NaN))}\n")
-        plan.append("TP1 ${num(o.optDouble("tp1", Double.NaN))}  |  TP2 ${num(o.optDouble("tp2", Double.NaN))}")
-        c.addView(tv(plan.toString(), 14f, TEXT, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+        c.addView(tv(label, 13f, if (st == "TP_HIT") GREEN else if (st == "LOSS") RED else GOLD, true).apply { setPadding(0, dp(6), 0, dp(6)) })
+        val lad = o.optJSONArray("ladder")
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(priceCell("Entry", o.optDouble("entry", Double.NaN), TEXT))
+        row1.addView(priceCell("SL", o.optDouble("sl", Double.NaN), RED))
+        c.addView(row1)
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (lad != null && lad.length() >= 3) {
+            for (i in 0 until 3) row2.addView(priceCell("TP${i + 1}  ${listOf("1:2", "1:3.5", "1:5")[i]}", lad.optDouble(i, Double.NaN), GREEN))
+        } else {
+            row2.addView(priceCell("TP1", o.optDouble("tp1", Double.NaN), GREEN))
+            row2.addView(priceCell("TP2", o.optDouble("tp2", Double.NaN), GREEN))
+        }
+        c.addView(row2)
+        c.addView(tv("اضغط أي رقم لنسخه. TP1: أغلق 50% وانقل الوقف للدخول. TP2: أغلق 30%. TP3: الباقي.", 10f, MUTED).apply { setPadding(0, dp(2), 0, dp(4)) })
+        val why = o.optJSONArray("why_ar")
+        if (why != null && why.length() > 0) {
+            c.addView(tv("لماذا هذه الصفقة؟", 12f, TEXT, true).apply { setPadding(0, dp(6), 0, dp(2)) })
+            for (i in 0 until why.length()) c.addView(tv("• " + why.optString(i), 12f, MUTED))
+        }
         val extra = ArrayList<String>()
-        if (o.optString("grade").isNotEmpty() && o.optString("grade") != "null") extra.add("التقييم ${o.optString("grade")}")
         if (o.optString("agree").isNotEmpty() && o.optString("agree") != "null") extra.add("${o.optString("agree")} أنظمة موافقة")
-        if (extra.isNotEmpty()) c.addView(tv(extra.joinToString("  |  "), 12f, MUTED))
+        if (!o.isNull("risk_pct")) extra.add("المخاطرة ${o.optDouble("risk_pct")}%" + (if (!o.isNull("lot")) "  |  اللوت ${String.format(Locale.US, "%.2f", o.optDouble("lot"))}" else ""))
+        if (extra.isNotEmpty()) c.addView(tv(extra.joinToString("  |  "), 12f, TEXT).apply { setPadding(0, dp(6), 0, 0) })
         val detail = o.optString("text")
         if (detail.isNotEmpty() && detail != "null") {
             val body = tv(detail, 11f, MUTED).apply { visibility = View.GONE; setPadding(0, dp(6), 0, 0) }

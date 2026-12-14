@@ -16,7 +16,7 @@ except ImportError:                                               # pragma: no c
 ASIAN = (3.0, 8.0)                                                # Amman hours, accumulation
 KILLZONES = (("London", 10.0, 12.0), ("New York", 15.5, 18.5))    # Amman hours, manipulation / distribution
 DEAD_LOW, DEAD_HIGH = 0.45, 0.55                                  # equilibrium band: no trades
-LADDER = ((2.0, 0.50), (4.0, 0.30))                               # (R multiple, share of the position); the rest (20%) is the runner
+LADDER = ((2.0, 0.50), (3.5, 0.30), (5.0, 0.20))                 # (R multiple, share of the position): TP1 1:2, TP2 1:3.5, TP3 1:5
 
 
 def enforce():
@@ -207,13 +207,11 @@ def breaker(rows, now_ts, max_losses=2):
 
 
 def ladder(side, entry, sl, runner=None):
-    """TP1 at 1:2 (close 50%, stop to break-even by hand), TP2 at 1:4 (close 30%), the last 20% runs to the HTF liquidity target (`runner`, or the main target)."""
+    """TP1 at 1:2 (close 50%, stop to break-even by hand), TP2 at 1:3.5 (close 30%), TP3 at 1:5 (the last 20%). Pure R multiples of the stop distance;
+    `runner` is accepted for old callers and ignored."""
     r = abs(entry - sl)
     sgn = 1 if side == "buy" else -1
-    steps = [{"r": k, "share": sh, "price": entry + sgn * k * r} for k, sh in LADDER]
-    far = runner is not None and (runner - entry) * sgn > LADDER[-1][0] * r
-    steps.append({"r": abs(runner - entry) / r if far else None, "share": 0.20, "price": runner if far else None})
-    return steps
+    return [{"r": k, "share": sh, "price": entry + sgn * k * r} for k, sh in LADDER]
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- the whole check on a unified signal
@@ -230,34 +228,33 @@ def evaluate(res, now_ts, ctx=None, balance=0.0, rows=None, contract=None, spec=
     sweeps = [s for s in (ctx or {}).get("sweeps", []) if s["side"] == side]
     tr = m.get("trends") or {}
     want = "up" if side == "buy" else "down"
-    primary = {"kill_zone": zone_name is not None, "liquidity_sweep": bool(c.get("liquidity")), "mss_and_fvg_ob": bool(c.get("bos_mss") and c.get("fvg_ob")),
+    primary = {"liquidity_sweep": bool(c.get("liquidity")), "mss_and_fvg_ob": bool(c.get("bos_mss") and c.get("fvg_ob")),
                "htf_alignment": bool(c.get("htf") or (tr.get("h4") == want and tr.get("h1") == want)),
                "m15_m5_confirmation": bool(c.get("confirm_m15") is True and c.get("confirm_m5") is True),
                "not_equilibrium_or_wrong_half": pdz["ok"] is not False, "daily_breaker_clear": not br["halt"]}
     risk = abs(entry - sl) if entry is not None and sl is not None else 0
-    secondary = {"asian_or_pdh_sweep": any(s["kind"] in ("asian", "pdh_pdl") for s in sweeps) if ctx else None,
+    secondary = {"in_kill_zone": zone_name is not None, "asian_or_pdh_sweep": any(s["kind"] in ("asian", "pdh_pdl") for s in sweeps) if ctx else None,
                  "premium_discount_confirmed": pdz["ok"] is True,
-                 "displacement_strong": (m.get("score_parts") or {}).get("displacement", 0) >= 10,
-                 "target_1_to_4": bool(risk and tp2 is not None and abs(tp2 - entry) / risk >= 4)}
+                 "displacement_strong": (m.get("score_parts") or {}).get("displacement", 0) >= 10}
     g = grade_setup(primary, secondary)
     risk_info = calculate_risk_and_lots(balance, g["grade"] if g["grade"] != "REJECT" else "B", entry, sl, contract, br["last_lost"], spec) if entry is not None else {}
     steps = ladder(side, entry, sl, tp2) if entry is not None and sl is not None and risk else []
     return {"grade": g["grade"], "verdict": "REJECT" if g["grade"] == "REJECT" else "ACCEPT", "failed": g["failed"], "missing": g["missing"], "primary": primary,
             "secondary": secondary, "kill_zone": zone_text, "pd": pdz, "breaker": br, "risk": risk_info, "ladder": steps, "side": side,
-            "sweeps": [s["level"] for s in sweeps], "skill": skill_confluence(primary)}
+            "sweeps": [s["level"] for s in sweeps], "skill": skill_confluence(primary, zone_name is not None)}
 
 
-CHECK_TEXT = {"kill_zone": "Kill zone", "liquidity_sweep": "Liquidity sweep", "mss_and_fvg_ob": "MSS / CHoCH + FVG or OB", "htf_alignment": "H4 / H1 alignment", "m15_m5_confirmation": "Closed M15 and M5 candles both confirm",
+CHECK_TEXT = {"in_kill_zone": "Inside a kill zone (outside it the best grade is B)", "liquidity_sweep": "Liquidity sweep", "mss_and_fvg_ob": "MSS / CHoCH + FVG or OB", "htf_alignment": "H4 / H1 alignment", "m15_m5_confirmation": "Closed M15 and M5 candles both confirm",
               "not_equilibrium_or_wrong_half": "Right half of the range (not 45-55%)", "daily_breaker_clear": "Daily breaker clear (under 2 losses in a row)",
               "asian_or_pdh_sweep": "Asian / PDH / PDL swept", "premium_discount_confirmed": "Premium / discount confirmed", "displacement_strong": "Strong displacement",
-              "target_1_to_4": "Target reaches 1:4"}
+              }
 
 
-def skill_confluence(primary):
+def skill_confluence(primary, in_zone):
     """The analyst-skill 4/4 view of the same facts: HTF bias, liquidity sweep, true body break + FVG/OB, session + closed M15/M5 confirmation.
     4/4 = ENTER, 3/4 = WAIT (names the missing one), fewer = IGNORE. Information, it decides nothing by itself."""
     items = [("HTF bias", primary["htf_alignment"]), ("Liquidity sweep", primary["liquidity_sweep"]), ("Body break (MSS) + FVG/OB", primary["mss_and_fvg_ob"]),
-             ("Session + closed M15/M5 confirmation", primary["kill_zone"] and primary["m15_m5_confirmation"])]
+             ("Session + closed M15/M5 confirmation", in_zone and primary["m15_m5_confirmation"])]
     n = sum(1 for _, v in items if v)
     missing = [k for k, v in items if not v]
     return {"count": n, "items": items, "decision": "ENTER" if n == 4 else "WAIT" if n == 3 else "IGNORE", "missing": missing}
@@ -280,9 +277,9 @@ def format_block(rep, symbol, digits=2, enforce_on=None):
         out.append("Would be rejected because: " + "; ".join(CHECK_TEXT.get(k, k) for k in rep["failed"]))
     L = rep["ladder"]
     if L:
-        tags = ["TP1 (1:2): close 50%, move the stop to break-even by hand", "TP2 (1:4): close 30%", "TP3 runner 20% to the HTF liquidity"]
+        tags = ["Ladder TP1 (1:2): close 50%, move the stop to break-even by hand", "Ladder TP2 (1:3.5): close 30%", "Ladder TP3 (1:5): close the last 20%"]
         for st, tag in zip(L, tags):
-            out.append(f"{tag}: {f(st['price']) if st['price'] is not None else 'HTF target not computed'}")
+            out.append(f"{tag}: {f(st['price'])}")
     r = rep.get("risk") or {}
     if r:
         lot = f"{r['lot']:.2f}" if r.get("lot") is not None else "not calculated"
@@ -319,3 +316,14 @@ def check(market, res, now_ts):
         return evaluate(res, now_ts, CTX.get(market), bal, daily_guard.load_rows(), None, spec)
     except Exception:                                              # noqa: BLE001
         return None
+
+
+REASON_AR = {"liquidity_sweep": "سحب سيولة (Sweep)", "mss_and_fvg_ob": "كسر هيكل (MSS/BOS) مع منطقة FVG أو OB", "htf_alignment": "اتجاه H4/H1 متوافق",
+             "m15_m5_confirmation": "شمعتا M15 وM5 المغلقتان تؤكدان الاتجاه", "not_equilibrium_or_wrong_half": "السعر في النصف الصحيح من النطاق (Premium/Discount)",
+             "daily_breaker_clear": "لا توقف يومي بسبب الخسائر", "in_kill_zone": "داخل نافذة لندن أو نيويورك", "asian_or_pdh_sweep": "سُحبت سيولة آسيا أو PDH/PDL",
+             "premium_discount_confirmed": "Premium/Discount مؤكد", "displacement_strong": "اندفاع قوي"}
+
+
+def reasons_ar(rep):
+    """Arabic list of the confirmations that passed (what triggered the trade)."""
+    return [REASON_AR[k] for k, v in {**rep["primary"], **rep["secondary"]}.items() if v is True and k in REASON_AR]
