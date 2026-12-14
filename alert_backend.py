@@ -36,7 +36,7 @@ def summary(text):
     g = re.search(r"^PROTOCOL GRADE[^:]*:\s*(A\+|B|REJECT)", t, re.M)
     ag = re.search(r"^Systems agreeing:\s*(\d+/\d+)", t, re.M)
     if g:
-        extra += f" | Grade {g.group(1)}"
+        extra += " | Protocol: would reject (observing)" if g.group(1) == "REJECT" else f" | Grade {g.group(1)}"
     if ag:
         extra += f" | {ag.group(1)} agree"
     note = "ANALYSIS, not an entry: " if re.search(r"ANALYSIS ONLY|Not an entry|NOT an entry|watch only", t) else ""      # module / watch alerts are never presented as an entry

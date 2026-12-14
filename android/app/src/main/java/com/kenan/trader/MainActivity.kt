@@ -420,7 +420,7 @@ class MainActivity : Activity() {
         head.addView(badge(if (buy) "BUY" else "SELL", if (buy) GREEN else RED, ONACC))
         head.addView(tv(o.optString("market"), 17f, TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
         val g = o.optString("grade")
-        if (g.isNotEmpty() && g != "null") head.addView(badge("Grade $g", GOLD, ONACC))
+        if (g == "REJECT") head.addView(badge("مراقبة: كان سيُرفض", LINE, TEXT)) else if (g.isNotEmpty() && g != "null") head.addView(badge("Grade $g", GOLD, ONACC))
         c.addView(head)
         val label = when (st) {
             "CONFIRMED" -> if (o.optBoolean("valid")) "مؤكدة وصالحة للدخول (أمر سوق بيدك)" else "مؤكدة، انتهت مهلة الدخول (تابع إدارتها فقط)"

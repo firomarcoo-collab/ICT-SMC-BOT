@@ -258,3 +258,4 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - 14 Dec: protocol kill zone became a secondary item (Grade B outside), ladder 1:2/1:3.5/1:5, removed unreachable 1:4 item, trade card with copyable numbers and Arabic reasons. 789 tests pass.
 - 14 Dec: ladder_tracker.py (live TP1/TP2/TP3/SL/BE per confirmed signal on closed M5, notifications, app states, validation counters). Journal unchanged. 796 tests pass.
 - 14 Dec: H1/H4/D1 candle-close cache (ict_alerts), 0-100 weighted confluence score in the protocol block (observing). 799 tests pass.
+- 14 Dec full audit: 799 tests, compile, end-to-end drill (alert -> stored plan -> ladder TP1/TP2 -> app payload) all pass; a protocol REJECT is now labelled 'would reject (observing)' in the notification and card instead of 'Grade REJECT'.

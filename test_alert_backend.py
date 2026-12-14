@@ -95,3 +95,8 @@ def test_only_the_unified_confirmed_entry_gets_the_confirmed_kind(monkeypatch):
     calls, got = _spy(monkeypatch)
     ia.notify("[SMC PRIME BUY] something else", entry=True, side="buy")
     assert got[-1]["kind"] == "ENTRY"
+
+
+def test_a_protocol_reject_is_labelled_as_observing_not_as_a_grade():
+    txt = "Symbol: XAUUSD\nDirection: BUY\nEntry Zone: 2000 - 2001\nHard Stop Loss: 1990\nTake Profit 1: 2010\nTake Profit 2: 2020\nPROTOCOL GRADE (observing only, nothing is blocked): REJECT -> REJECT"
+    assert ab.summary(txt).endswith("| Protocol: would reject (observing)") and "Grade REJECT" not in ab.summary(txt)
