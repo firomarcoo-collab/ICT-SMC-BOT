@@ -95,3 +95,20 @@ def test_protocol_status_for_the_home_card(tmp_path, monkeypatch):
     assert st["counts"]["checked"] == 3 and st["counts"]["aplus"] == 1 and st["enforce"] is False and st["breaker"]["halt"] is False
     snap.record_protocol(5000)
     assert json.load(open(tmp_path / "s.json"))["protocol"]["ts"] == 5000
+
+
+def test_merged_verdict_enter_wait_ignore():
+    act = {"s1": {"market": "XAUUSD", "side": "buy", "entry": 2000.0, "sl": 1990.0, "tp1": 2020.0, "tp2": 2040.0, "ts": 900, "expires": 5000, "grade": "A+", "agree": "5/9"}}
+    st = {"active": act, "life": {"s1": {"state": "CONFIRMED"}},
+          "decision": {"XAUUSD": {"decision": "CONFIRMED BUY", "score": 85, "side": "buy", "reasons": [], "modules": {"smc": "BUY", "scalper": "BUY"}, "ts": 1000},
+                       "US30": {"decision": "WAIT", "score": 60, "side": "sell", "reasons": ["no retest yet"], "modules": {"smc": "SELL", "scalper": "WAIT"}, "ts": 1000},
+                       "BTCUSD": {"decision": "NO TRADE", "score": 0, "side": None, "reasons": ["SMC buys, scalper sells"], "modules": {"smc": "BUY", "scalper": "SELL"}, "ts": 1000},
+                       "EURUSD": {"decision": "WAIT", "score": 0, "side": None, "reasons": [], "modules": {"smc": "WAIT"}, "ts": 1}},
+          "main_status": {"US30": {"checks": {"retest": False, "htf": True, "confirm": False}}}}
+    v = snap.verdicts(st, 2500, 80)
+    assert v["XAUUSD"]["result"] == "ENTER" and v["XAUUSD"]["plan"]["sl"] == 1990.0 and v["XAUUSD"]["plan"]["grade"] == "A+"
+    assert v["US30"]["result"] == "WAIT" and v["US30"]["missing"] == ["retest", "confirm"] and v["US30"]["reasons"] == ["no retest yet"]
+    assert v["BTCUSD"]["result"] == "IGNORE" and v["EURUSD"]["result"] == "IGNORE" and v["EURUSD"]["stale"] and not v["XAUUSD"]["stale"]
+    late = snap.verdicts(st, 6000, 80)
+    assert late["XAUUSD"]["result"] != "ENTER"                                    # the validity window ended: never ENTER on an old signal
+    assert snap.verdicts({}, 1) == {}

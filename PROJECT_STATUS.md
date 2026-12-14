@@ -254,3 +254,4 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - App home card + trade details (13 Dec): app_snapshot.protocol_status / record_protocol, alert text stored per active signal. 787 tests pass.
 - M15+M5 confirmation flags + analyst 4/4 view in the protocol block (13 Dec). 788 tests pass.
 - Office tab (14 Dec): lot calculator removed from the app; support/contact card and improved checklist added (Kotlin; verified by GitHub Actions only). Python unchanged.
+- Merged verdict card + chart entry/SL/TP lines in the app (14 Dec). Python tests pass; Kotlin verified by Actions.

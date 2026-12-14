@@ -781,3 +781,6 @@ The main chain now records `confirm_m5` and `confirm_m15` (closed candle of each
 
 ### Android app: Office tab (14 Dec)
 The in-app position-size calculator was removed (the bot still prints the lot in alerts from `BALANCE` and `markets.json`). The Office tab now has a "الدعم الفني والتواصل" card (mail icon, light-blue send button that opens the mail app with a prefilled subject, the address with a Copy button that shows "تم النسخ") and an improved pre-entry checklist (dividers, tinted boxes, readiness counter and bar, reset).
+
+### Android app: merged verdict and chart levels (14 Dec)
+Home has "الحكم الآن (دمج كل التنبيهات)": per market the module votes side by side, the score against the unified threshold, and one plain result: ENTER (a confirmed signal that is still valid, with Entry / SL / TP1 / TP2), WAIT (what is missing) or IGNORE (conflict or nothing), copied from the unified engine's own decision record (`app_snapshot.verdicts`). A reading older than 30 minutes is marked stale. The Chart tab draws dashed Entry / SL / TP1 / TP2 lines of the newest open (confirmed, still followed) signal of the selected market.

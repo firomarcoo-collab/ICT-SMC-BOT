@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var chartNote: TextView
     private var chartMarket: String? = null
     private lateinit var protoCard: LinearLayout
+    private lateinit var verdictCard: LinearLayout
     private var tradesTab: String = "alerts"               // alerts | open | closed
     private lateinit var tradesChips: LinearLayout
 
@@ -207,6 +208,8 @@ class MainActivity : Activity() {
         top.addView(toggle)
         col.addView(top)
 
+        verdictCard = card(GOLD)
+        col.addView(verdictCard)
         perf = card(GREEN)
         col.addView(perf)
         weekly = card(GOLD)
@@ -250,6 +253,43 @@ class MainActivity : Activity() {
         if (!st.optBoolean("enough")) {
             perf.addView(tv("العينة صغيرة (${st.optInt("trades")} من ${st.optInt("min_sample")} صفقة): الأرقام لا تصلح للحكم على الاستراتيجية.", 12f, GOLD))
         }
+    }
+
+    /** The merged reading of all alerts / modules per market and the plain result: ENTER (with the plan), WAIT (with what is missing) or IGNORE. */
+    private fun renderVerdicts(s: JSONObject?) {
+        verdictCard.removeAllViews()
+        verdictCard.addView(tv("الحكم الآن (دمج كل التنبيهات)", 16f, TEXT, true))
+        val v = s?.optJSONObject("verdicts")
+        if (v == null || v.length() == 0) {
+            verdictCard.addView(tv("بانتظار أول فحص للأسواق بعد التفعيل.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+            return
+        }
+        for (k in v.keys().asSequence().toList().sorted()) {
+            val o = v.getJSONObject(k)
+            val res = o.optString("result")
+            val col = when (res) { "ENTER" -> GREEN; "WAIT" -> GOLD; else -> MUTED }
+            val word = when (res) { "ENTER" -> "ادخل حسب الخطة"; "WAIT" -> "انتظر"; else -> "تجاهل" }
+            val side = o.optString("side").uppercase().let { if (it.isEmpty() || it == "NULL") "" else " $it" }
+            verdictCard.addView(tv("$k$side  —  $word", 15f, col, true).apply { setPadding(0, dp(10), 0, dp(2)) })
+            val score = if (o.isNull("score")) "-" else String.format(Locale.US, "%.0f", o.optDouble("score"))
+            val mods = o.optJSONObject("modules")
+            val ml = StringBuilder()
+            if (mods != null) for (n in mods.keys()) ml.append(n + " " + mods.optString(n) + "  ")
+            verdictCard.addView(tv("النقاط $score من ${o.optInt("threshold")}  |  $ml", 11f, MUTED))
+            val plan = o.optJSONObject("plan")
+            if (plan != null) {
+                verdictCard.addView(tv("Entry ${num(plan.optDouble("entry", Double.NaN))} | SL ${num(plan.optDouble("sl", Double.NaN))}\nTP1 ${num(plan.optDouble("tp1", Double.NaN))} | TP2 ${num(plan.optDouble("tp2", Double.NaN))}", 13f, TEXT, true))
+            }
+            val rs = o.optJSONArray("reasons")
+            if (res != "ENTER" && rs != null) for (i in 0 until rs.length()) verdictCard.addView(tv("• " + rs.optString(i), 11f, MUTED))
+            val ms = o.optJSONArray("missing")
+            if (res != "ENTER" && ms != null && ms.length() > 0) {
+                val names = (0 until ms.length()).joinToString("، ") { ms.optString(it) }
+                verdictCard.addView(tv("ناقص في السلسلة الأساسية: $names", 11f, GOLD))
+            }
+            if (o.optBoolean("stale")) verdictCard.addView(tv("آخر قراءة قديمة (أكثر من 30 دقيقة)", 11f, RED))
+        }
+        verdictCard.addView(tv("نتيجة تجميعية للمعلومة. القرار والتنفيذ لك في MT5، ولا ضمان للنجاح.", 10f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
     }
 
     /** What the engines see now: kill zone (Amman), loss streak, Asian range / sweeps per market, the extra-strategy ideas, and the observing counters. */
@@ -491,7 +531,7 @@ class MainActivity : Activity() {
         chartChips.removeAllViews()
         if (prices == null || prices.length() == 0) {
             chartTitle.text = "الشارت"
-            chartView.setData(emptyList())
+            chartView.setData(emptyList()); chartView.setLevels(emptyList())
             chartNote.text = "بانتظار أول فحص للأسواق بعد التفعيل."
             return
         }
@@ -512,6 +552,17 @@ class MainActivity : Activity() {
         if (arr != null) for (i in 0 until arr.length()) vals.add(arr.getDouble(i))
         chartTitle.text = chartMarket + "  " + String.format(Locale.US, "%.2f", p.optDouble("price"))
         chartView.setData(vals)
+        // the entry / stop / targets of the confirmed signals still followed on this market, drawn on the chart
+        val lv = ArrayList<Triple<Double, String, Int>>()
+        val open = s?.optJSONObject("trades")?.optJSONArray("open")
+        if (open != null) for (i in 0 until open.length()) {
+            val t = open.getJSONObject(i)
+            if (t.optString("market") != chartMarket) continue
+            for ((key, name, colr) in listOf(Triple("entry", "Entry", TEXT), Triple("sl", "SL", RED), Triple("tp1", "TP1", GREEN), Triple("tp2", "TP2", GREEN)))
+                if (!t.isNull(key)) lv.add(Triple(t.getDouble(key), name, colr))
+            break                                                   // the newest open signal only
+        }
+        chartView.setLevels(lv)
         chartNote.text = "آخر ${vals.size} شمعة M15 مغلقة (نحو 24 ساعة) من بيانات البوت. للمعلومة فقط وليست إشارة."
     }
 
@@ -736,6 +787,7 @@ class MainActivity : Activity() {
         toggle.text = if (running) "إيقاف" else "تفعيل"
         toggle.background = shape(if (running) RED else GREEN, 14)
         val s = snapshot()
+        renderVerdicts(s)
         renderPerf(s)
         renderWeekly(s)
         renderProtocol(s)

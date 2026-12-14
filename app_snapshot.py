@@ -157,7 +157,46 @@ def record_protocol(now_ts=None, min_interval=20):
         if now - int(d.get("protocol", {}).get("ts", 0)) < min_interval:
             return
         import unified_engine
-        d["protocol"] = protocol_status(unified_engine._load(), now)
+        st = unified_engine._load()
+        d["protocol"] = protocol_status(st, now)
+        d["verdicts"] = verdicts(st, now, unified_engine.min_score() if hasattr(unified_engine, "min_score") else unified_engine.MIN_SCORE)
         _save(d)
     except Exception:                                              # noqa: BLE001
         pass
+
+
+def verdicts(state, now_ts, threshold=80):
+    """One merged reading per market from the unified engine's own decision record: the module votes side by side, the score against the unified threshold,
+    the blocking reasons, the extra-strategy ideas, and a plain result: ENTER (a confirmed signal that is still valid, with its entry / stop / targets), WAIT (setup or
+    partial agreement, with what is missing) or IGNORE (conflict or nothing). Copied from the state; nothing is invented, and a stale record (30 min) says so."""
+    out = {}
+    act = (state.get("active") or {})
+    life = state.get("life") or {}
+    for mk, r in (state.get("decision") or {}).items():
+        try:
+            side = (r.get("side") or "").lower() or None
+            valid = None
+            for sid, a in act.items():
+                if a.get("market") == mk and (life.get(sid) or {}).get("state") in ("CONFIRMED", "WARNING") and now_ts < a.get("expires", 0):
+                    if valid is None or a.get("ts", 0) > valid.get("ts", 0):
+                        valid = a
+            mods = r.get("modules") or {}
+            sides = [v for v in mods.values() if v in ("BUY", "SELL")]
+            if valid:
+                result, why = "ENTER", ["تنبيه مؤكد ما زال صالحًا: ادخل حسب الخطة بقرارك في MT5"]
+            elif str(r.get("decision", "")).startswith("NO TRADE"):
+                result, why = "IGNORE", list(r.get("reasons") or [])[:3]
+            elif sides or r.get("side"):
+                result, why = "WAIT", list(r.get("reasons") or [])[:3]
+            else:
+                result, why = "IGNORE", list(r.get("reasons") or ["لا إعداد واضح الآن"])[:3]
+            ms = (state.get("main_status") or {}).get(mk) or {}
+            missing = [k for k, v in (ms.get("checks") or {}).items() if v is False][:4]
+            row = {"result": result, "decision": r.get("decision"), "side": side, "score": r.get("score"), "threshold": threshold, "modules": mods,
+                   "reasons": why, "missing": missing, "stale": (now_ts - int(r.get("ts", 0))) > 1800, "ts": r.get("ts")}
+            if valid:
+                row["plan"] = {k: valid.get(k) for k in ("side", "entry", "sl", "tp1", "tp2", "grade", "agree", "expires")}
+            out[mk] = row
+        except Exception:                                          # noqa: BLE001
+            continue
+    return out
