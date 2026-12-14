@@ -1691,6 +1691,10 @@ def run():
                     if track and (name, tf) in LAST_R:
                         for note in track.update(name, tf, LAST_R[(name, tf)]):
                             notify(note, alert=note.startswith(tracker.MANAGE_PREFIXES))
+                    if tf == "5m" and (name, tf) in LAST_R:                     # live TP1 / TP2 / TP3 / stop of the confirmed signals (protocol ladder)
+                        import ladder_tracker
+                        for note in ladder_tracker.run(name, LAST_R[(name, tf)], now_ts):
+                            notify(note, alert=True)
                 except Exception as e:
                     print(f"[{stamp} {tf}] {name}: error: {e}", flush=True)
         # wake up shortly after the next minute starts

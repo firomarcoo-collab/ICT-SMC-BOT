@@ -426,13 +426,20 @@ class MainActivity : Activity() {
             "CONFIRMED" -> if (o.optBoolean("valid")) "مؤكدة وصالحة للدخول (أمر سوق بيدك)" else "مؤكدة، انتهت مهلة الدخول (تابع إدارتها فقط)"
             "WARNING" -> "تحذير: التأكيد ضعف، أدِرها بنفسك"
             "ACTIVE_BE" -> "وصلت TP1: الوقف عند الدخول (Break-even)"
+            "TP1_HIT" -> "وصلت TP1 (1:2): أغلق 50% والوقف عند الدخول"
+            "TP2_HIT" -> "وصلت TP2 (1:3.5): أغلق 30% والباقي نحو TP3"
+            "CLOSED_WIN" -> "اكتملت: وصلت TP3 (1:5)"
+            "CLOSED_SL" -> "ضُرب الوقف قبل أي هدف"
+            "CLOSED_BE" -> "أُغلقت عند الدخول بعد أخذ جزء من الأهداف"
             "TP_HIT" -> "وصلت الهدف"
             "LOSS" -> "ضُرب الوقف"
             "INVALIDATED" -> "أُلغيت"
             "EXPIRED" -> "انتهت صلاحيتها"
             else -> st
         }
-        c.addView(tv(label, 13f, if (st == "TP_HIT") GREEN else if (st == "LOSS") RED else GOLD, true).apply { setPadding(0, dp(6), 0, dp(6)) })
+        c.addView(tv(label, 13f, if (st == "TP_HIT" || st == "CLOSED_WIN" || st == "TP1_HIT" || st == "TP2_HIT") GREEN else if (st == "LOSS" || st == "CLOSED_SL") RED else GOLD, true).apply { setPadding(0, dp(6), 0, dp(6)) })
+        if (!o.isNull("ladder_r") && o.optString("ladder_state").isNotEmpty() && o.optString("ladder_state") != "null" && o.optString("ladder_state") != "OPEN")
+            c.addView(tv(String.format(Locale.US, "المحقَّق بحسب السلم: %+.2fR (بافتراض اتباع 50%% / 30%% / 20%% ووقف عند الدخول بعد TP1)", o.optDouble("ladder_r")), 11f, MUTED))
         val lad = o.optJSONArray("ladder")
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row1.addView(priceCell("Entry", o.optDouble("entry", Double.NaN), TEXT))

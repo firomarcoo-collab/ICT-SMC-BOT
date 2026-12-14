@@ -61,6 +61,7 @@ def build(hours=24, now=None, log_path=None, state_path=None, debug_path=None):
             "module_alerts_downgraded": stats.get("module_alerts_downgraded", 0),
             "shadow": {k: stats.get("shadow_" + k, 0) for k in ("checked", "wrong_half", "abnormal_regime", "single_support")}, "errors": errors, "warnings": warns,
             "protocol": {k: stats.get("protocol_" + k, 0) for k in ("checked", "aplus", "b", "reject", "blocked")},
+            "ladder": {k: stats.get("ladder_" + k, 0) for k in ("tp1", "tp2", "tp3", "sl", "be")},
             "top_reasons": sorted(reasons.items(), key=lambda x: -x[1])[:5]}
 
 
@@ -75,6 +76,8 @@ def text(r):
              f"abnormal regime {r['shadow']['abnormal_regime']}, single support {r['shadow']['single_support']}",
              f"Protocol grade (observing only; PROTOCOL_ENFORCE=1 would block rejects) on {r['protocol']['checked']} confirmed signals: A+ {r['protocol']['aplus']}, "
              f"B {r['protocol']['b']}, would reject {r['protocol']['reject']}, blocked {r['protocol']['blocked']}",
+             f"Ladder follow-up on confirmed signals (closed M5 candles, stop first): TP1 {r['ladder']['tp1']}, TP2 {r['ladder']['tp2']}, TP3 {r['ladder']['tp3']}, "
+             f"stopped {r['ladder']['sl']}, back at entry {r['ladder']['be']}",
              f"Software errors in bot_debug.log: {r['errors']} (warnings: {r['warnings']})"]
     if r["top_reasons"]:
         lines.append("Main reasons for no entry:")

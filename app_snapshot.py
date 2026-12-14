@@ -91,7 +91,15 @@ def trade_rows(state, now_ts):
                "ts": a.get("ts"), "expires": a.get("expires"), "state": st, "grade": a.get("grade"), "agree": a.get("agree"), "ladder": a.get("ladder"), "why_ar": a.get("why_ar"),
                "risk_pct": a.get("risk_pct"), "lot": a.get("lot"),
                "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None, "text": a.get("text")}
-        if st in OPEN_STATES and a.get("status") not in ("CANCELLED", "EXPIRED"):
+        lt = a.get("lt") or {}
+        row["ladder_state"], row["ladder_r"], row["ladder_hits"] = lt.get("state"), lt.get("r"), lt.get("hits")
+        if lt.get("state") in ("CLOSED_SL", "CLOSED_BE", "CLOSED_WIN"):
+            row["state"] = lt["state"]
+            row["closed_ts"] = max((lt.get("hits") or {"x": row["ts"]}).values())
+            cl.append(row)
+        elif st in OPEN_STATES and a.get("status") not in ("CANCELLED", "EXPIRED"):
+            if lt.get("state") in ("TP1_HIT", "TP2_HIT"):
+                row["state"] = lt["state"]
             row["valid"] = bool(a.get("expires") and now_ts < a["expires"])
             op.append(row)
         elif st in CLOSED_STATES or a.get("status") in ("CANCELLED", "EXPIRED"):

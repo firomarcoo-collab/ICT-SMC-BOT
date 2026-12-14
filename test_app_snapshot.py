@@ -112,3 +112,16 @@ def test_merged_verdict_enter_wait_ignore():
     late = snap.verdicts(st, 6000, 80)
     assert late["XAUUSD"]["result"] != "ENTER"                                    # the validity window ended: never ENTER on an old signal
     assert snap.verdicts({}, 1) == {}
+
+
+def test_ladder_state_moves_trades_between_open_and_closed():
+    base = {"market": "XAUUSD", "side": "buy", "entry": 100.0, "sl": 90.0, "tp1": 110.0, "tp2": 120.0, "ts": 1000, "expires": 5000, "status": "ACTIVE", "ladder": [120.0, 135.0, 150.0]}
+    state = {"active": {"a": dict(base, lt={"state": "TP1_HIT", "r": 1.0, "hits": {"TP1": 1500}}),
+                        "b": dict(base, ts=900, lt={"state": "CLOSED_WIN", "r": 3.05, "hits": {"TP1": 1000, "TP3": 2500}}),
+                        "c": dict(base, ts=800, lt={"state": "CLOSED_SL", "r": -1.0, "hits": {"SL": 1200}}),
+                        "d": dict(base, ts=700)},
+             "life": {k: {"state": "CONFIRMED", "history": []} for k in "abcd"}}
+    op, cl = snap.trade_rows(state, 2000)
+    assert [(r["id"], r["state"]) for r in op] == [("a", "TP1_HIT"), ("d", "CONFIRMED")]
+    assert sorted((r["id"], r["state"], r["ladder_r"]) for r in cl) == [("b", "CLOSED_WIN", 3.05), ("c", "CLOSED_SL", -1.0)]
+    assert [r["id"] for r in cl][0] == "b"                                               # newest close first
