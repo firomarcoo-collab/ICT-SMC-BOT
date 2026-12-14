@@ -226,3 +226,115 @@ def momentum_view(bars, side):
                    macd_text=f"MACD histogram {hist:+.4g} ({'momentum building' if rising else 'momentum fading'}), "
                              f"{'agrees with' if agree else 'against'} the {side.upper()}")
     return out
+
+
+# ===== Quant extras (15 Dec): Kalman smoothing, VWAP sigma bands, relative volume, absorption. Pure Python (no numpy). Observed only. =====
+KALMAN_Q = 0.02          # process noise relative to the measurement noise: a small value = smoother, slower line
+STRETCH_ATR = 2.0        # price this many ATR away from the Kalman line = overextended
+ABSORB_VOL = 2.5         # absorption proxy: volume >= this x the average ...
+ABSORB_BODY = 0.25       # ... with a body smaller than this share of the candle range
+RVOL_MIN = 1.5
+
+
+def atr_simple(bars, period=14):
+    """Plain average true range of the last `period` closed bars (None when there are not enough)."""
+    if len(bars) < period + 1:
+        return None
+    tr = [max(c["high"] - c["low"], abs(c["high"] - p["close"]), abs(c["low"] - p["close"])) for p, c in zip(bars[-period - 1:], bars[-period:])]
+    return sum(tr) / period
+
+
+def kalman(values, q=KALMAN_Q):
+    """1-D Kalman filter (local level model) on a list of numbers: smooths the price without the lag of a moving average. Returns a list of the same length.
+    The measurement variance is estimated from the series itself, so the filter needs no tuning per market."""
+    if not values:
+        return []
+    diffs = [abs(b - a) for a, b in zip(values, values[1:])]
+    r = (sum(d * d for d in diffs) / len(diffs)) if diffs else 1.0
+    r = r or 1e-12
+    x, p, out = float(values[0]), r, []
+    for z in values:
+        p += q * r                          # predict
+        k = p / (p + r)                     # gain
+        x += k * (z - x)                    # update
+        p *= (1 - k)
+        out.append(x)
+    return out
+
+
+def kalman_stretch(bars, atr=None):
+    """(stretch in ATR, kalman value): how far the last closed close is from the Kalman line, signed (+ above). None when there is not enough data."""
+    if len(bars) < 30:
+        return None
+    atr = atr or atr_simple(bars)
+    if not atr:
+        return None
+    k = kalman([float(b["close"]) for b in bars])
+    return (float(bars[-1]["close"]) - k[-1]) / atr, k[-1]
+
+
+def vwap_bands(bars, start_ts):
+    """Session VWAP with +/-1 and +/-2 standard-deviation bands (volume weighted when the feed has volume, else equal weights) and the z-score of the last close.
+    None when the session has fewer than 5 bars."""
+    rows = [b for b in bars if int(b["time"].timestamp()) >= start_ts]
+    if len(rows) < 5:
+        return None
+    vol = [float(b.get("volume") or 0) for b in rows]
+    weighted = sum(vol) > 0
+    w = vol if weighted else [1.0] * len(rows)
+    typ = [(b["high"] + b["low"] + b["close"]) / 3 for b in rows]
+    sw = sum(w)
+    v = sum(t * x for t, x in zip(typ, w)) / sw
+    var = sum(x * (t - v) ** 2 for t, x in zip(typ, w)) / sw
+    sd = var ** 0.5
+    if sd <= 0:
+        return None
+    last = float(rows[-1]["close"])
+    return {"vwap": v, "sd": sd, "p1": v + sd, "m1": v - sd, "p2": v + 2 * sd, "m2": v - 2 * sd, "z": (last - v) / sd, "weighted": weighted}
+
+
+def rvol(bars, lookback=VOLUME_LOOKBACK):
+    """Relative volume of the last closed bar versus the average of the previous `lookback` bars. None when the feed has no volume (never guessed)."""
+    if len(bars) < lookback + 1:
+        return None
+    prev = [float(b.get("volume") or 0) for b in bars[-lookback - 1:-1]]
+    last = float(bars[-1].get("volume") or 0)
+    avg = sum(prev) / len(prev)
+    if avg <= 0 or last <= 0:
+        return None
+    return last / avg
+
+
+def absorption(bars, lookback=VOLUME_LOOKBACK):
+    """Institutional absorption proxy on the last closed bar: very high volume (>= 2.5x) with a small body (< 25% of the range). A PROXY of absorbed order flow,
+    not real order flow. None when there is no volume."""
+    rv = rvol(bars, lookback)
+    if rv is None:
+        return None
+    b = bars[-1]
+    rng = float(b["high"]) - float(b["low"])
+    if rng <= 0:
+        return None
+    body = abs(float(b["close"]) - float(b["open"])) / rng
+    return {"rvol": rv, "body": body, "absorbed": rv >= ABSORB_VOL and body < ABSORB_BODY}
+
+
+def quant_view(m5, c15, market, now_ts, side):
+    """Everything above for a signal, as plain data for the alert and the shadow checks. Never raises; missing data stays None."""
+    out = {"stretch": None, "vwap_z": None, "vwap_p2": None, "vwap_m2": None, "rvol": None, "absorbed": None, "adx": None}
+    try:
+        ks = kalman_stretch(c15)
+        if ks:
+            out["stretch"] = round(ks[0], 2)
+        vb = vwap_bands(m5, session_start(market, now_ts))
+        if vb:
+            out.update(vwap_z=round(vb["z"], 2), vwap_p2=vb["p2"], vwap_m2=vb["m2"], vwap_weighted=vb["weighted"])
+        rv = rvol(c15)
+        out["rvol"] = round(rv, 2) if rv is not None else None
+        ab = absorption(c15)
+        out["absorbed"] = ab["absorbed"] if ab else None
+        ax = adx(c15)
+        out["adx"] = round(ax[0], 1) if ax else None
+    except Exception:                                              # noqa: BLE001
+        pass
+    return out

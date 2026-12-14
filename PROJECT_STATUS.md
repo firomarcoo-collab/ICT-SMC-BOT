@@ -261,3 +261,4 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - 14 Dec full audit: 799 tests, compile, end-to-end drill (alert -> stored plan -> ladder TP1/TP2 -> app payload) all pass; a protocol REJECT is now labelled 'would reject (observing)' in the notification and card instead of 'Grade REJECT'.
 - 15 Dec: Chart tab draws M15 candlesticks (last 60) with Entry/SL/TP lines; 'open chart' button on open trade cards.
 - 15 Dec: 'مهارات التداول' card in the Office tab (review, analyst 4/4, health). 802 tests.
+- 15 Dec: decision matrix 0-100 replaces the vote-weighted score as the decision (SCORE_MODEL=legacy to revert; legacy_score recorded); Kalman / VWAP bands / RVOL / absorption added to indicators.py (observed). Fixed: protocol evaluate now reads the real stored main layout (leg, parts under 'setup'). 812 tests.

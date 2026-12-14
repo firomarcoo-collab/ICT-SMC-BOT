@@ -793,7 +793,7 @@ In the app each trade card shows a BUY / SELL badge, Grade, status, tap-to-copy 
 
 ### Candle-close caching and the 0-100 score (14 Dec)
 - **H1 / H4 / D1 candles are downloaded once per closed candle** (a download made at least 60 s into the candle is reused until the next candle opens; `CANDLE_CLOSE_CACHE=0` restores the plain 45 s cache). M5 / M15 / M1 and the live price keep refreshing every 45 s. Internal timestamps stay UTC (kill zones and alerts are shown in Amman time).
-- **Confluence score 0-100 (observing, next to the A+/B grade):** HTF bias + premium/discount 30, liquidity sweep 25, MSS + FVG/OB 25, kill zone 10, normal volatility 10. By score: >= 85 A+, 70-84 B, below 70 discarded. It is shown in the protocol block and stored with the signal; it does NOT replace the unified threshold (80) or block anything. Compare it with real results before trusting it.
+- **Confluence score: superseded on 15 Dec by the decision matrix below** (the 30/25/25/10/10 observing score was replaced).
 - Already existing and not rebuilt: swing / sweep / displacement / FVG / OB / premium-discount detection (`structure.py`, `ict_engine.py`, `protocol_grading.py`), the lifecycle and live ladder tracking (state kept in the unified state file, not a second `trades_state.json`), the trade cards, the Office tab.
 
 ### Chart (15 Dec)
@@ -801,3 +801,9 @@ The Chart tab now draws the last 60 closed M15 candles as candlesticks (`app_sna
 
 ### Trading skills in the app (15 Dec)
 Office tab has a 'مهارات التداول' card with offline, rule-based versions of the skills (no AI service or key): performance review (`review.build`, Arabic, from the journal), analyst 4/4 per open trade (stored with the signal) and a health check (last scan age, Twelve Data key, last bot error). Trade cards show the analyst 4/4 line. The real Claude skills (screenshot analysis, lot size) stay in Claude chat.
+
+
+### Decision matrix 0-100 and quant extras (15 Dec)
+**The matrix now decides** (`SCORE_MODEL=matrix`, the default; `SCORE_MODEL=legacy` restores the vote-weighted score of the old model, which is always recorded as `legacy_score` for comparison): H4/H1 direction 25, kill zone (Amman) 15, liquidity sweep 20, structural confirmation (MSS + FVG/OB) 20, momentum / volume 10 (VWAP side 5 + RVOL >= 1.5 for 5, or ADX trend strength for those 5 when the feed has no volume), clear path 10. **>= 80 CONFIRMED, 65-79 SETUP (watch only), below 65 ignored.** All the hard gates are unchanged and still run first (mandatory checks, freshness, net R:R, structural conflicts, the two level modules). The matrix is unmeasured: compare `legacy_score` with real results before trusting it, and note that outside a kill zone a setup can still reach 85.
+
+`indicators.py` gained pure-Python (no numpy) Kalman smoothing (`kalman`, `kalman_stretch`), session VWAP +/-1 and +/-2 sigma bands (`vwap_bands`), relative volume (`rvol`), an absorption proxy (`absorption`: volume >= 2.5x with a body under 25% of the range; a proxy, not real order flow) and `quant_view`. They are observed only: the alert shows a `Quant (observing)` line and the extra quality checks can flag `kalman_overextended`, `vwap_extreme` and `weak_adx`. Missing volume is shown as n/a, never guessed. Already existing and reused: ATR, ADX, RVOL (trend_strategies), VWAP, liquidity clustering and EQH/EQL, spread / cost filter (`cost_check`), lot size, the Asian-range sweep (`protocol_grading`).

@@ -7,7 +7,10 @@ import os
 
 SHADOW_TEXT = {"wrong_half": "entry is in the wrong half of the leg (BUY above / SELL below the equilibrium)",
                "abnormal_regime": "market regime ABNORMAL (volatility spike)",
-               "single_support": "fewer than two level strategies (SMC Prime, Scalper) agree"}
+               "single_support": "fewer than two level strategies (SMC Prime, Scalper) agree",
+               "kalman_overextended": "price is more than 2 ATR away from its Kalman line in the trade direction (overextended, chasing)",
+               "vwap_extreme": "price is beyond the +/-2 sigma VWAP band on the trade side (BUY above +2 sigma / SELL below -2 sigma)",
+               "weak_adx": "ADX under 20: no trend strength, a continuation setup is unreliable"}
 
 
 def chase_atr():
@@ -75,7 +78,25 @@ def shadow_flags(res):
     agree = [k for k, v in (res.get("votes") or {}).items() if v.get("side") == side]
     if len(agree) < 2:
         flags.append("single_support")
+    q = m.get("quant") or (m.get("setup") or {}).get("quant") or {}
+    st, z, adx_v = q.get("stretch"), q.get("vwap_z"), q.get("adx")
+    if st is not None and ((side == "buy" and st >= 2.0) or (side == "sell" and st <= -2.0)):
+        flags.append("kalman_overextended")
+    if z is not None and ((side == "buy" and z >= 2.0) or (side == "sell" and z <= -2.0)):
+        flags.append("vwap_extreme")
+    if adx_v is not None and adx_v < 20:
+        flags.append("weak_adx")
     return flags
+
+
+def quant_line(res):
+    """One line of the quant readings (observed only; a missing value is said to be missing, never guessed)."""
+    m = res.get("main") or {}
+    q = m.get("quant") or (m.get("setup") or {}).get("quant") or {}
+    f = lambda v, fmt: "n/a" if v is None else format(v, fmt)           # noqa: E731
+    ab = q.get("absorbed")
+    return (f"Quant (observing): Kalman stretch {f(q.get('stretch'), '+.1f')} ATR | VWAP z {f(q.get('vwap_z'), '+.1f')} | RVOL {f(q.get('rvol'), '.1f')} "
+            f"| ADX {f(q.get('adx'), '.0f')} | absorption {'yes' if ab else 'no' if ab is not None else 'n/a (no volume)'}")
 
 
 def flags_line(flags):

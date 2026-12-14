@@ -169,21 +169,43 @@ def test_m15_and_m5_must_both_confirm_and_the_analyst_4_of_4_view():
     assert off["skill"]["decision"] == "WAIT" and off["skill"]["count"] == 3 and off["grade"] == "B"
 
 
-def test_weighted_score_0_to_100_and_decision_bands():
-    s = pg.weighted_score(True, True, True, True, True, "RANGE")
-    assert s["total"] == 100 and s["grade"] == "A+"
-    assert pg.weighted_score(True, True, True, True, False, "RANGE")["total"] == 90
-    b = pg.weighted_score(True, True, True, False, True, "RANGE")                   # 30 + 25 + 0 + 10 + 10 = 75
-    assert b["total"] == 75 and b["grade"] == "B"
-    assert pg.weighted_score(True, False, True, True, True, "RANGE")["parts"]["htf_pd"] == 15
-    low = pg.weighted_score(False, False, True, False, True, "UNKNOWN")             # 0 + 25 + 0 + 10 + 0
-    assert low["total"] == 35 and low["grade"] == "DISCARD"
-    assert pg.weighted_score(True, True, True, True, True, "ABNORMAL")["total"] == 90   # extreme volatility earns nothing
+def main_sig(**over):
+    m = {"side": "buy", "checks": {"liquidity": True, "bos_mss": True, "fvg_ob": True, "htf": True, "sr": True}, "trends": {"h4": "up", "h1": "up"},
+         "vwap": {"agree": True}, "adx": {"agree": True}, "quant": {"rvol": 1.8}}
+    m.update(over)
+    return m
 
 
-def test_the_block_shows_the_score_and_the_signal_stores_it():
+def test_decision_matrix_weights_and_bands():
+    s = pg.matrix_score(main_sig(), ts(11, 0))                                         # in the London kill zone
+    assert s["parts"] == {"htf": 25, "kill_zone": 15, "sweep": 20, "structure": 20, "momentum": 10, "clear_path": 10} and s["total"] == 100 and s["grade"] == "CONFIRMED"
+    off = pg.matrix_score(main_sig(), ts(13, 0))                                       # outside the kill zones: 85, still confirmed
+    assert off["total"] == 85 and off["grade"] == "CONFIRMED"
+    setup = pg.matrix_score(main_sig(trends={"h4": "up", "h1": "down"}, quant={"rvol": 0.8}), ts(13, 0))   # htf 12, no zone, rvol low: 12+20+20+5+10 = 67
+    assert setup["total"] == 67 and setup["grade"] == "SETUP"
+    weak = pg.matrix_score(main_sig(checks={"liquidity": False, "bos_mss": True, "fvg_ob": False}, vwap={"agree": False}, adx={"agree": False}, quant={}), ts(13, 0))
+    assert weak["grade"] == "IGNORE" and weak["parts"]["sweep"] == 0 and weak["parts"]["structure"] == 10
+
+
+def test_momentum_uses_adx_when_the_feed_has_no_volume_and_never_guesses():
+    s = pg.matrix_score(main_sig(quant={"rvol": None}), ts(11, 0))
+    assert s["parts"]["momentum"] == 10                                                # VWAP 5 + ADX trend strength 5
+    n = pg.matrix_score(main_sig(quant={"rvol": None}, adx={"agree": False}), ts(11, 0))
+    assert n["parts"]["momentum"] == 5
+    assert pg.matrix_score({"side": "buy"}, ts(11, 0))["total"] == 25                  # nothing known: only kill zone 15 + path 10 (the chain vetoed conflicts before scoring)
+
+
+def test_the_stored_main_layout_is_read_through_its_setup(monkeypatch):
+    m0 = {"side": "buy", "entry": 1920.0, "sl": 1910.0, "tp2": 1965.0, "checks": {"liquidity": True, "bos_mss": True, "fvg_ob": True, "htf": True},
+          "parts": {"displacement": 12}, "trends": {"h4": "up", "h1": "up"},
+          "setup": {"leg": {"low": 1900.0, "high": 2100.0}, "vwap": {"agree": True}, "adx": {"agree": True}, "quant": {"rvol": 2.0}}}
+    rep = pg.evaluate({"side": "buy", "main": m0}, ts(11, 0), {"sweeps": [{"side": "buy", "level": "Asian low", "kind": "asian"}]}, 10000, [], 100)
+    assert rep["pd"]["zone"] == "discount" and rep["secondary"]["displacement_strong"] is True and rep["score"]["total"] >= 85    # the leg and parts are found in the real layout
+
+
+def test_block_shows_the_matrix_and_the_signal_stores_it():
     ctx = {"sweeps": [{"side": "buy", "level": "Asian low", "kind": "asian"}]}
     res = fake_res()
-    res["adaptive"] = {"regime": "RANGE"}
+    res["main"].update(vwap={"agree": True}, adx={"agree": True}, quant={"rvol": 1.8}, trends={"h4": "up", "h1": "up"})
     rep = pg.evaluate(res, ts(11, 0), ctx, 10000, [], 100)
-    assert rep["score"]["total"] == 100 and "Confluence score (observing): 100/100 -> A+" in pg.format_block(rep, "XAUUSD")
+    assert rep["score"]["total"] == 100 and "Decision matrix: 100/100 -> CONFIRMED (htf 25, zone 15" in pg.format_block(rep, "XAUUSD")

@@ -32,6 +32,16 @@ SETUP_MIN = 70                                                     # 70 .. below
 COOLDOWN_MIN = 60                                                  # minutes a market rests after INVALIDATED / LOSS / TP_HIT
 
 
+def score_model():
+    """'matrix' (default since 15 Dec): the 0-100 decision matrix of protocol_grading.matrix_score. 'legacy': the old vote-weighted score."""
+    return "legacy" if os.environ.get("SCORE_MODEL", "matrix").lower() == "legacy" else "matrix"
+
+
+def setup_min():
+    """Below this = ignored, from here to the confirmation threshold = SETUP (watch only): 65 with the matrix, 70 with the legacy score."""
+    return SETUP_MIN if score_model() == "legacy" else 65
+
+
 def min_score():
     try:
         return float(os.environ.get("UNIFIED_MIN") or MIN_SCORE)
@@ -499,6 +509,12 @@ def _decide(market, now_ts=None, d=None):
     else:
         out["pulse"] = "ABSENT"                                    # no data is left out of the score, never counted as a negative
     score = 100.0 * earned / top if top else 0.0
+    out["legacy_score"] = round(score, 1)                          # the vote-weighted score of the old model, always recorded for comparison
+    if score_model() == "matrix":
+        import protocol_grading
+        mx = protocol_grading.matrix_score(main, now_ts)
+        out["matrix"] = mx["parts"]
+        score = float(mx["total"])
     out["score"] = round(score, 1)
     out["adaptive"] = _adaptive_view(market, main, live, pulse_v, side, now_ts, out)
     out["fib"] = "not required"
@@ -515,8 +531,8 @@ def _decide(market, now_ts=None, d=None):
             out["fib"] = "WAIVED: " + why + f"; not inside the zone: {', '.join(bad)}"
     if score < min_score():
         out["reasons"].append(f"score {score:.0f}/100 is below the minimum {min_score():.0f}"
-                              + (" (SETUP: watch only, no entry signal)" if score >= SETUP_MIN else ""))
-        out["setup"] = score >= SETUP_MIN
+                              + (" (SETUP: watch only, no entry signal)" if score >= setup_min() else ""))
+        out["setup"] = score >= setup_min()
         return out
     out["decision"] = "CONFIRMED " + side.upper()
     out["id"] = f"{market}-UNI-{side}-{main['id']}"
@@ -584,6 +600,14 @@ def _plan_lines(m, zs, side, digits):
         return ["ENTRY PLAN: unavailable"]
 
 
+def _quant_line(res):
+    try:
+        import entry_plan
+        return entry_plan.quant_line(res)
+    except Exception:                                              # noqa: BLE001
+        return "Quant (observing): unavailable"
+
+
 def _flags_line(res):
     try:
         import entry_plan
@@ -633,7 +657,7 @@ def format_alert(res, digits=2, now_ts=None):
         f"Signal time: {_utc(now_ts)}",
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
         f"Cancelled if: a full M15 candle closes beyond {_n(ee, digits)}, or a module turns against it.",
-        _flags_line(res),
+        _flags_line(res), _quant_line(res),
         "Status: VALID TRADE SIGNAL", "Signal only: place the trade yourself in MT5. No win rate is guaranteed."])
 
 

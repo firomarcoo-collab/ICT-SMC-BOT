@@ -217,7 +217,11 @@ def ladder(side, entry, sl, runner=None):
 # ----------------------------------------------------------------------------------------------------------------------------- the whole check on a unified signal
 def evaluate(res, now_ts, ctx=None, balance=0.0, rows=None, contract=None, spec=None):
     """Protocol verdict for a unified CONFIRMED signal. Uses the main-chain checks, the leg, the Asian / PDH / PDL sweep context and the journal. Never raises."""
-    m = res.get("main") or {}
+    m0 = res.get("main") or {}
+    s0 = m0.get("setup") or {}
+    m = dict(s0, **m0)                                              # the stored main signal keeps the full setup under "setup": read both layouts
+    m["leg"] = m0.get("leg") or s0.get("leg")
+    m["score_parts"] = m0.get("score_parts") or m0.get("parts") or s0.get("score_parts") or {}
     side = res.get("side") or m.get("side")
     entry, sl, tp2 = m.get("entry"), m.get("sl"), m.get("tp2")
     c = m.get("checks") or {}
@@ -242,8 +246,7 @@ def evaluate(res, now_ts, ctx=None, balance=0.0, rows=None, contract=None, spec=
     return {"grade": g["grade"], "verdict": "REJECT" if g["grade"] == "REJECT" else "ACCEPT", "failed": g["failed"], "missing": g["missing"], "primary": primary,
             "secondary": secondary, "kill_zone": zone_text, "pd": pdz, "breaker": br, "risk": risk_info, "ladder": steps, "side": side,
             "sweeps": [s["level"] for s in sweeps], "skill": skill_confluence(primary, zone_name is not None),
-            "score": weighted_score(primary["htf_alignment"], pdz["ok"] is True, primary["liquidity_sweep"], primary["mss_and_fvg_ob"], zone_name is not None,
-                                    (res.get("adaptive") or {}).get("regime"))}
+            "score": matrix_score(dict(m0, side=side), now_ts)}
 
 
 CHECK_TEXT = {"in_kill_zone": "Inside a kill zone (outside it the best grade is B)", "liquidity_sweep": "Liquidity sweep", "mss_and_fvg_ob": "MSS / CHoCH + FVG or OB", "htf_alignment": "H4 / H1 alignment", "m15_m5_confirmation": "Closed M15 and M5 candles both confirm",
@@ -252,14 +255,28 @@ CHECK_TEXT = {"in_kill_zone": "Inside a kill zone (outside it the best grade is 
               }
 
 
-def weighted_score(htf, pd_ok, sweep, mss_poi, in_zone, regime):
-    """0-100 confluence score (observing, alongside the A+/B grade): HTF bias + premium/discount 30 (15 when only one of them holds), liquidity sweep 25,
-    MSS + unmitigated FVG/OB 25, kill zone 10, normal volatility 10 (the adaptive regime is not ABNORMAL / HIGH_VOL / LOW_VOL / UNKNOWN: unknown earns nothing).
-    >= 85 would be A+, 70-84 B, below 70 discarded."""
-    parts = {"htf_pd": 30 if (htf and pd_ok) else 15 if (htf or pd_ok) else 0, "sweep": 25 if sweep else 0, "mss_poi": 25 if mss_poi else 0,
-             "kill_zone": 10 if in_zone else 0, "volatility": 10 if regime in ("STRONG_BULL", "STRONG_BEAR", "RANGE", "REVERSAL") else 0}
+def matrix_score(m, now_ts):
+    """The decision matrix, 0-100 (15 Dec): HTF H4/H1 direction 25, kill zone (Amman) 15, liquidity sweep 20, structural confirmation MSS + FVG/OB 20,
+    momentum / volume 10 (VWAP side 5 + RVOL >= 1.5 for 5, or ADX trend strength for the 5 when the feed has no volume), clear path 10.
+    `m` is the main-chain signal (stored layout). Missing data earns nothing, except the path (the chain already vetoes structural conflicts before scoring).
+    >= 80 CONFIRMED, 65-79 SETUP (watch only), below 65 ignored."""
+    s = m.get("setup") or {}
+    c = m.get("checks") or s.get("checks") or {}
+    tr = m.get("trends") or s.get("trends") or {}
+    want = "up" if m.get("side") in ("buy", "long") else "down"
+    n = (tr.get("h4") == want) + (tr.get("h1") == want)
+    htf = 25 if n == 2 or (c.get("htf") and not tr) else 12 if n == 1 else 0
+    zone = killzone(now_ts)[0] is not None
+    structure = 20 if (c.get("bos_mss") and c.get("fvg_ob")) else 10 if (c.get("bos_mss") or c.get("fvg_ob")) else 0
+    vw = (m.get("vwap") or s.get("vwap") or {}).get("agree")
+    q = m.get("quant") or s.get("quant") or {}
+    ax = (m.get("adx") or s.get("adx") or {}).get("agree")
+    rv = q.get("rvol")
+    vol5 = (5 if rv >= 1.5 else 0) if rv is not None else (5 if ax else 0)
+    parts = {"htf": htf, "kill_zone": 15 if zone else 0, "sweep": 20 if c.get("liquidity") else 0, "structure": structure,
+             "momentum": (5 if vw else 0) + vol5, "clear_path": 10 if c.get("sr") is not False else 0}
     total = sum(parts.values())
-    return {"total": total, "parts": parts, "grade": "A+" if total >= 85 else "B" if total >= 70 else "DISCARD"}
+    return {"total": total, "parts": parts, "grade": "CONFIRMED" if total >= 80 else "SETUP" if total >= 65 else "IGNORE"}
 
 
 def skill_confluence(primary, in_zone):
@@ -282,7 +299,7 @@ def format_block(rep, symbol, digits=2, enforce_on=None):
         out.append(f"{box(v)} {CHECK_TEXT[k]}")
     sc = rep.get("score")
     if sc:
-        out.append(f"Confluence score (observing): {sc['total']}/100 -> {sc['grade']}")
+        out.append(f"Decision matrix: {sc['total']}/100 -> {sc['grade']} (htf {sc['parts']['htf']}, zone {sc['parts']['kill_zone']}, sweep {sc['parts']['sweep']}, structure {sc['parts']['structure']}, momentum {sc['parts']['momentum']}, path {sc['parts']['clear_path']})")
     sk = rep.get("skill")
     if sk:
         out.append(f"Analyst 4/4 view: {sk['count']}/4 -> {sk['decision']}" + (f" (missing: {', '.join(sk['missing'])})" if sk["missing"] else ""))
