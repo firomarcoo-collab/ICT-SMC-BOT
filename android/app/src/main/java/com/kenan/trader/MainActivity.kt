@@ -52,7 +52,7 @@ class MainActivity : Activity() {
 
     /** Colour themes: [bg, card, line, accent, gold, red, text, muted, onAccent, navSelected, field]. */
     private val themes: LinkedHashMap<String, LongArray> = linkedMapOf(
-        "green" to longArrayOf(0xFF0B1220, 0xFF111A2B, 0xFF1F3A33, 0xFF19C37D, 0xFFE0B04C, 0xFFE05C5C, 0xFFFFFFFF, 0xFF8A94A6, 0xFF04140D, 0xFF123127, 0xFF0E1626),
+        "green" to longArrayOf(0xFF0B1220, 0xFF131D31, 0xFF1F3A33, 0xFF10B981, 0xFFE0B04C, 0xFFEF4444, 0xFFFFFFFF, 0xFF8A94A6, 0xFF04140D, 0xFF123127, 0xFF0E1626),
         "blue" to longArrayOf(0xFF0A1020, 0xFF111B33, 0xFF1E3A6B, 0xFF4C8DFF, 0xFFE0B04C, 0xFFE05C5C, 0xFFFFFFFF, 0xFF8A94A6, 0xFF04101F, 0xFF14284D, 0xFF0D1730),
         "gold" to longArrayOf(0xFF0F0D08, 0xFF1A160C, 0xFF3D3318, 0xFFE0B04C, 0xFF19C37D, 0xFFE05C5C, 0xFFFFFFFF, 0xFF9A927F, 0xFF1A1405, 0xFF2E2610, 0xFF140F06),
         "light" to longArrayOf(0xFFF4F6FA, 0xFFFFFFFF, 0xFFD9E0EA, 0xFF0F9D65, 0xFFB7791F, 0xFFD64545, 0xFF101828, 0xFF667085, 0xFFFFFFFF, 0xFFE3F4EC, 0xFFF1F4F9)
@@ -457,7 +457,7 @@ class MainActivity : Activity() {
         val why = o.optJSONArray("why_ar")
         if (why != null && why.length() > 0) {
             c.addView(tv("لماذا هذه الصفقة؟", 12f, TEXT, true).apply { setPadding(0, dp(6), 0, dp(2)) })
-            for (i in 0 until why.length()) c.addView(tv("• " + why.optString(i), 12f, MUTED))
+            for (i in 0 until Math.min(3, why.length())) c.addView(tv("• " + why.optString(i), 12f, MUTED))
         }
         val extra = ArrayList<String>()
         if (o.optString("agree").isNotEmpty() && o.optString("agree") != "null") extra.add("${o.optString("agree")} أنظمة موافقة")
@@ -638,7 +638,7 @@ class MainActivity : Activity() {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(0xFF162238.toInt()); cornerRadius = dp(18) * radiusScale; setStroke(dp(1), 0xFF24385A.toInt())
+                setColor(0xFF162238.toInt()); cornerRadius = dp(18) * radiusScale; setStroke(dp(1), 0xFF26354D.toInt())
             }
             setPadding(dp(18), dp(16), dp(18), dp(16))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(6), 0, dp(10)) }
@@ -686,7 +686,7 @@ class MainActivity : Activity() {
 
     private fun openMail() {
         try {
-            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$SUPPORT_EMAIL?subject=" + Uri.encode("استفسار Kenan Trader AI"))))
+            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$SUPPORT_EMAIL?subject=" + Uri.encode("استفسار من تطبيق Kenan Trader AI"))))
         } catch (e: Exception) {
             android.widget.Toast.makeText(this, "لا يوجد تطبيق بريد. انسخ العنوان وأرسل منه.", android.widget.Toast.LENGTH_LONG).show()
         }
