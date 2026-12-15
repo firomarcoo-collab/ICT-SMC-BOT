@@ -587,8 +587,49 @@ class MainActivity : Activity() {
         c.addView(chartView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)).apply { setMargins(0, dp(10), 0, dp(6)) })
         chartNote = tv("", 11f, MUTED)
         c.addView(chartNote)
+        val ext = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        for ((label, mt5) in listOf("فتح MT5 ◂" to true, "فتح TradingView ◂" to false)) {
+            ext.addView(tv(label, 13f, GREEN, true).apply {
+                background = shape(FIELD, 12, GREEN)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), dp(8), dp(4), 0) }
+                setOnClickListener { openExternalChart(mt5) }
+            })
+        }
+        c.addView(ext)
         col.addView(c)
         return scroll(col)
+    }
+
+    // Opens MT5 or TradingView on the phone for the market shown (signals only: nothing is traded from here). The app when installed, else the web / store page.
+    private fun openExternalChart(mt5: Boolean) {
+        val m = chartMarket ?: ""
+        val tvSymbol = when (m) {
+            "XAUUSD" -> "OANDA:XAUUSD"
+            "BTCUSD" -> "BINANCE:BTCUSDT"
+            "US100", "NAS100" -> "OANDA:NAS100USD"
+            "US30" -> "OANDA:US30USD"
+            "DAX40" -> "OANDA:DE30EUR"
+            "" -> ""
+            else -> "FX:$m"
+        }
+        val pkg = "com.tradingview.tradingviewapp"
+        val mtPkgs = if (mt5) listOf("net.metaquotes.metatrader5", "net.metaquotes.metatrader4") else listOf(pkg)
+        try {
+            val launch = mtPkgs.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
+            if (launch != null) {
+                android.widget.Toast.makeText(this, if (m.isNotEmpty()) "الرمز: $m" else "افتح الشارت", android.widget.Toast.LENGTH_SHORT).show()
+                startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            }
+            val url = if (mt5) "https://play.google.com/store/apps/details?id=net.metaquotes.metatrader5"
+                      else "https://www.tradingview.com/chart/?symbol=" + Uri.encode(tvSymbol)
+            android.widget.Toast.makeText(this, if (mt5) "MT5 غير مثبّت: فتح صفحة التحميل" else "فتح الشارت على الويب", android.widget.Toast.LENGTH_SHORT).show()
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "تعذّر الفتح", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun renderChart(s: JSONObject?) {
