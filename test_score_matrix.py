@@ -4,7 +4,9 @@ from test_unified_confirm import BUY, NOW, go
 
 def test_default_model_is_the_matrix_and_legacy_is_a_switch(monkeypatch):
     monkeypatch.delenv("SCORE_MODEL", raising=False)
-    assert ue.score_model() == "matrix" and ue.setup_min() == 65
+    assert ue.score_model() == "quant" and ue.setup_min() == 65
+    monkeypatch.setenv("SCORE_MODEL", "matrix")
+    assert ue.score_model() == "matrix"
     monkeypatch.setenv("SCORE_MODEL", "legacy")
     assert ue.score_model() == "legacy" and ue.setup_min() == ue.SETUP_MIN
 

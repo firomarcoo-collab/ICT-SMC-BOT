@@ -11,6 +11,7 @@
    as analysis, not as an order.
 Invalidation: a full M15 body close back through the other edge of the IFVG. Everything uses closed candles only.
 """
+import indicators_quant
 import math
 import os
 
@@ -211,7 +212,7 @@ def confluence_block(c, confirmed, lang="en"):
 
 
 def render(kind, market, side, tf, h1, session, reason, invalidation, targets, confluence, lang="en", old_side=None,
-           suggested=None, score=None, parts=None):
+           suggested=None, score=None, parts=None, quant=None):
     """The three alert layouts. kind: SETUP | CONFIRMED | FLIP. Text only, no decisions."""
     ar = lang == "ar"
     session = _sess(session, lang)
@@ -228,6 +229,7 @@ def render(kind, market, side, tf, h1, session, reason, invalidation, targets, c
                  (f"💧 الأهداف: {tgt}" if ar else f"💧 Targets: {tgt}"),
                  confluence_block(confluence, True, lang),
                  (f"🧮 نقاط التقييم: {parts}" if ar else f"🧮 Score parts: {parts}"),
+                 (f"📈 المؤشرات: {quant}" if ar and quant else f"📈 Indicators: {quant}" if quant else ""),
                  (f"⏳ صلاحية الإشارة: {ttl} ساعات | الحالة: CONFIRMED" if ar else f"⏳ Signal expiry: {ttl} h | Status: CONFIRMED"),
                  ("⚠️ إشارة فقط: نفّذ الصفقة بنفسك في MT5. لا نسبة نجاح مضمونة." if ar
                   else "⚠️ Signal only: place the trade yourself in MT5. No win rate is guaranteed.")]
@@ -256,6 +258,8 @@ def render(kind, market, side, tf, h1, session, reason, invalidation, targets, c
                  confluence_block(confluence, kind == "CONFIRMED", lang)]
         if suggested:
             lines.append(("📐 مقترح للتحليل: " if ar else "📐 Suggested (analysis): ") + suggested)
+        if quant:
+            lines.append(("📈 المؤشرات: " if ar else "📈 Indicators: ") + quant)
     lines.append("⚠️ ملاحظة: تنبيه تحليل ومراقبة فقط — وليس أمراً تنفيذياً تلقائياً." if ar
                  else "⚠️ Note: analysis and watch alert only, not an automatic order.")
     return "\n".join(lines)
@@ -473,13 +477,17 @@ def process(state, market, m15, m5, h1_trend, now, lang="en", digits=2, calendar
                 names_ar = {"htf": "الفريم الأعلى", "sweep": "سحب السيولة", "session": "الجلسة", "displacement": "الزخم",
                             "retest_confirm": "إعادة الاختبار والتأكيد", "room": "المساحة للهدف"}
                 parts_txt = ", ".join(f"{names_ar.get(k, k) if ar else k} {v}" for k, v in parts.items())
+                try:
+                    qline = indicators_quant.view_line(indicators_quant.signal_view(m5, m15, [], now, side, market))
+                except Exception:                                  # noqa: BLE001
+                    qline = None
                 if final:
                     out.append(("IFVG_SIGNAL", sid, render("FINAL", market, side, ("تأكيد M5 / M15" if ar else "M5 confirm / M15"), h1_trend, phase, reason, inv, tgt_txt, conf,
-                                                          lang, suggested=sug, score=score, parts=parts_txt)
+                                                          lang, suggested=sug, score=score, parts=parts_txt, quant=qline)
                                 + "\n" + decisions.options_text(sid, lang)))
                 else:
                     out.append(("IFVG_CONFIRMED", sid, render("CONFIRMED", market, side, "M5/M15", h1_trend, phase, reason, inv, tgt_txt, conf,
-                                                              lang, suggested=sug)
+                                                              lang, suggested=sug, quant=qline)
                                 + (f"\n⛔ لم تصدر كإشارة: {why_ar(gate_why)}" if ar else f"\n⛔ NOT issued as a signal: {gate_why}")
                                 + (f" (التقييم {score}/100: {parts_txt})\n" if ar else f" (score {score}/100: {parts_txt})\n") + decisions.options_text(sid, lang)))
                     if gate is not None:

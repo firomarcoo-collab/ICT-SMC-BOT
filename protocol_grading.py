@@ -246,7 +246,7 @@ def evaluate(res, now_ts, ctx=None, balance=0.0, rows=None, contract=None, spec=
     return {"grade": g["grade"], "verdict": "REJECT" if g["grade"] == "REJECT" else "ACCEPT", "failed": g["failed"], "missing": g["missing"], "primary": primary,
             "secondary": secondary, "kill_zone": zone_text, "pd": pdz, "breaker": br, "risk": risk_info, "ladder": steps, "side": side,
             "sweeps": [s["level"] for s in sweeps], "skill": skill_confluence(primary, zone_name is not None),
-            "score": matrix_score(dict(m0, side=side), now_ts)}
+            "score": (matrix_score if os.environ.get("SCORE_MODEL", "quant").lower() in ("matrix", "legacy") else matrix_quant)(dict(m0, side=side), now_ts)}
 
 
 CHECK_TEXT = {"in_kill_zone": "Inside a kill zone (outside it the best grade is B)", "liquidity_sweep": "Liquidity sweep", "mss_and_fvg_ob": "MSS / CHoCH + FVG or OB", "htf_alignment": "H4 / H1 alignment", "m15_m5_confirmation": "Closed M15 and M5 candles both confirm",
@@ -279,6 +279,45 @@ def matrix_score(m, now_ts):
     return {"total": total, "parts": parts, "grade": "CONFIRMED" if total >= 80 else "SETUP" if total >= 65 else "IGNORE"}
 
 
+def matrix_quant(m, now_ts):
+    """The quantitative decision matrix, 0-100 (15 Dec, second directive; default score model 'quant'):
+      HTF H4/H1 direction (15) + session-VWAP position (10)                     = 25
+      liquidity sweep (15) + RVOL >= 1.5 (10; n/a without volume, never guessed) = 25
+      MSS / FVG-OB structure (15) + displacement body > 1.2 ATR (10)            = 25
+      extra: ADX > 25 or RSI divergence or TTM squeeze fired                    = 15
+      clear H1 path (room to the next H1 swing >= 1.5 x SL)                     = 10
+    Vetoes (total capped at 64 = IGNORE): BUY above +2 sigma / SELL below -2 sigma of the session VWAP; ADX < 20 (range) for anything but a reversal after a sweep.
+    < 65 ignored, 65-79 SETUP (watch only), >= 80 CONFIRMED. Missing data earns nothing."""
+    s = m.get("setup") or {}
+    c = m.get("checks") or s.get("checks") or {}
+    tr = m.get("trends") or s.get("trends") or {}
+    q = m.get("qx") or s.get("qx") or {}
+    side = m.get("side") or s.get("side")
+    want = "up" if side in ("buy", "long") else "down"
+    n = (tr.get("h4") == want) + (tr.get("h1") == want)
+    htf = 15 if n == 2 or (c.get("htf") and not tr) else 7 if n == 1 else 0
+    z = q.get("vwap_z")
+    right = z is not None and ((side in ("buy", "long") and z < 0) or (side in ("sell", "short") and z > 0))
+    vwap = 10 if (q.get("vwap_ok") is not False and right) else 4 if (q.get("vwap_ok") is not False and z is not None) else 0
+    rv = q.get("rvol")
+    sweep = 15 if c.get("liquidity") else 0
+    structure = 15 if (c.get("bos_mss") and c.get("fvg_ob")) else 8 if (c.get("bos_mss") or c.get("fvg_ob")) else 0
+    extra = 15 if ((q.get("adx") or 0) > 25 or q.get("divergence") or q.get("squeeze") == "fired") else 0
+    room = q.get("room")
+    path = 10 if (room is not None and room >= 1.5) else 5 if (room is None and c.get("sr") is not False) else 0
+    parts = {"htf_vwap": htf + vwap, "sweep_rvol": sweep + (10 if rv is not None and rv >= 1.5 else 0),
+             "structure_disp": structure + (10 if q.get("displacement") else 0), "extra": extra, "clear_path": path}
+    total = sum(parts.values())
+    notes = []
+    if q.get("vwap_ok") is False:
+        notes.append(q.get("vwap_reason") or "VWAP sigma block")
+    if q.get("regime") == "range" and not (s.get("mode") == "reversal" and c.get("liquidity")):
+        notes.append("ADX < 20 (range): breakout setups are off, only a reversal after a liquidity sweep is allowed")
+    if notes:
+        total = min(total, 64)
+    return {"total": total, "parts": parts, "notes": notes, "grade": "CONFIRMED" if total >= 80 else "SETUP" if total >= 65 else "IGNORE"}
+
+
 def skill_confluence(primary, in_zone):
     """The analyst-skill 4/4 view of the same facts: HTF bias, liquidity sweep, true body break + FVG/OB, session + closed M15/M5 confirmation.
     4/4 = ENTER, 3/4 = WAIT (names the missing one), fewer = IGNORE. Information, it decides nothing by itself."""
@@ -299,7 +338,7 @@ def format_block(rep, symbol, digits=2, enforce_on=None):
         out.append(f"{box(v)} {CHECK_TEXT[k]}")
     sc = rep.get("score")
     if sc:
-        out.append(f"Decision matrix: {sc['total']}/100 -> {sc['grade']} (htf {sc['parts']['htf']}, zone {sc['parts']['kill_zone']}, sweep {sc['parts']['sweep']}, structure {sc['parts']['structure']}, momentum {sc['parts']['momentum']}, path {sc['parts']['clear_path']})")
+        out.append(f"Decision matrix: {sc['total']}/100 -> {sc['grade']} (" + ", ".join(f"{k} {v}" for k, v in sc["parts"].items()) + ")")
     sk = rep.get("skill")
     if sk:
         out.append(f"Analyst 4/4 view: {sk['count']}/4 -> {sk['decision']}" + (f" (missing: {', '.join(sk['missing'])})" if sk["missing"] else ""))

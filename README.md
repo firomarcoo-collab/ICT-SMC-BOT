@@ -813,3 +813,8 @@ Pure-Python module (no numpy/pandas/scipy, so it also runs in the APK): ATR(14) 
 session VWAP with +/-1/+/-2 sigma reset at London/New York (blocks BUY above +2 sigma, SELL below -2 sigma), ADX(14) regime (< 20 = reversal only after a sweep),
 same-hour RVOL over 10 days (>= 1.5; n/a without volume, never guessed), RSI(14) divergence at FVG/OB zones, TTM squeeze (BB 20/2.0 inside Keltner 20/1.5).
 Check on Termux: `python -m py_compile indicators_quant.py && echo ok`. Tests: `test_indicators_quant.py`.
+
+## Stage 2 (15 Dec): quant matrix wired in
+Default `SCORE_MODEL=quant` (`protocol_grading.matrix_quant`): HTF + VWAP 25, sweep + RVOL 25, MSS/FVG-OB + displacement 25, extra (ADX>25 / RSI divergence / squeeze fired) 15, clear H1 path 10.
+Vetoes cap the total at 64: BUY above +2 sigma / SELL below -2 sigma of the session VWAP; ADX < 20 unless it is a reversal after a sweep. No volume = RVOL earns nothing (never guessed).
+`SCORE_MODEL=matrix` = the first matrix, `SCORE_MODEL=legacy` = the old vote score. Alerts (unified, Telegram, IFVG) show `RVOL: 1.8x | ADX: 28 | VWAP: Discount`. The stop engine is NOT changed yet (0.25 x ATR vs 0.5 x ATR is still open).

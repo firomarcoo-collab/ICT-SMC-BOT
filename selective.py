@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import ict_engine
+import indicators_quant
 import indicators
 import session_engine
 import stop_engine
@@ -1139,6 +1140,7 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
                     "tp4": entry + 2.0 * cfg.rr * risk if side == "buy" else entry - 2.0 * cfg.rr * risk,
                     "tp5": entry + 2.5 * cfg.rr * risk if side == "buy" else entry - 2.5 * cfg.rr * risk,
                     "vwap": vw, "adx": ax, "momentum": mom, "score_context": ctx, "volume": vd, "quant": indicators.quant_view(m5, c15, market, now_ts, side),
+                    "qx": indicators_quant.signal_view(m5, c15, h1, now_ts, side, market, entry, sl),
                     "trends": {"h4": st.current_trend(st.structure_events(h4, cfg.htf_k)) or "unknown",
                                "h1": st.current_trend(st.structure_events(h1, cfg.htf_k)) or "unknown",
                                "m15": st.current_trend(st.structure_events(c15, 2)) or "unknown",

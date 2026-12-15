@@ -2,6 +2,7 @@
 trades. Every field comes from the engine's own result; a missing value is shown as '-', never invented."""
 from __future__ import annotations
 
+import indicators_quant
 import os
 import urllib.parse
 import urllib.request
@@ -40,7 +41,8 @@ def format_signal(market, setup, res, session_text="", news_text="", digits=2, s
         f"Signal: {setup['side'].upper()}",
         f"Strategy: SELECTIVE ({str(setup.get('profile', '-')).upper()})",
         f"Session: {_v(session_text)}",
-        f"Quality Score: {_v(setup.get('score100'))}/100", "",
+        f"Quality Score: {_v(setup.get('score100'))}/100",
+        f"Indicators: {indicators_quant.view_line(setup.get('qx'))}", "",
         "Higher Timeframes:",
         f"H4: {_v(tr.get('h4'))}", f"H1: {_v(tr.get('h1'))}", f"M15: {_v(tr.get('m15'))}", "",
         f"Liquidity Sweep: {_v(rep.get('liquidity'))}",

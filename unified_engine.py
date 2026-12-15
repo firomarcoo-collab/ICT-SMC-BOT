@@ -33,8 +33,10 @@ COOLDOWN_MIN = 60                                                  # minutes a m
 
 
 def score_model():
-    """'matrix' (default since 15 Dec): the 0-100 decision matrix of protocol_grading.matrix_score. 'legacy': the old vote-weighted score."""
-    return "legacy" if os.environ.get("SCORE_MODEL", "matrix").lower() == "legacy" else "matrix"
+    """'quant' (default since 15 Dec, second directive): protocol_grading.matrix_quant (25/25/25/15/10 with VWAP sigma, RVOL, displacement, ADX/divergence/squeeze, H1 room).
+    'matrix': the first 0-100 matrix (htf/zone/sweep/structure/momentum/path). 'legacy': the old vote-weighted score. Switch with SCORE_MODEL."""
+    v = os.environ.get("SCORE_MODEL", "quant").lower()
+    return v if v in ("legacy", "matrix") else "quant"
 
 
 def setup_min():
@@ -510,10 +512,12 @@ def _decide(market, now_ts=None, d=None):
         out["pulse"] = "ABSENT"                                    # no data is left out of the score, never counted as a negative
     score = 100.0 * earned / top if top else 0.0
     out["legacy_score"] = round(score, 1)                          # the vote-weighted score of the old model, always recorded for comparison
-    if score_model() == "matrix":
+    if score_model() in ("matrix", "quant"):
         import protocol_grading
-        mx = protocol_grading.matrix_score(main, now_ts)
+        mx = (protocol_grading.matrix_quant if score_model() == "quant" else protocol_grading.matrix_score)(main, now_ts)
         out["matrix"] = mx["parts"]
+        if mx.get("notes"):
+            out["reasons"].append("quant matrix veto: " + "; ".join(mx["notes"]))
         score = float(mx["total"])
     out["score"] = round(score, 1)
     out["adaptive"] = _adaptive_view(market, main, live, pulse_v, side, now_ts, out)
@@ -603,7 +607,10 @@ def _plan_lines(m, zs, side, digits):
 def _quant_line(res):
     try:
         import entry_plan
-        return entry_plan.quant_line(res)
+        import indicators_quant
+        m = res.get("main") or {}
+        qx = m.get("qx") or (m.get("setup") or {}).get("qx")
+        return (("Indicators: " + indicators_quant.view_line(qx) + "\n") if qx else "") + entry_plan.quant_line(res)
     except Exception:                                              # noqa: BLE001
         return "Quant (observing): unavailable"
 

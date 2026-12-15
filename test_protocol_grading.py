@@ -208,4 +208,4 @@ def test_block_shows_the_matrix_and_the_signal_stores_it():
     res = fake_res()
     res["main"].update(vwap={"agree": True}, adx={"agree": True}, quant={"rvol": 1.8}, trends={"h4": "up", "h1": "up"})
     rep = pg.evaluate(res, ts(11, 0), ctx, 10000, [], 100)
-    assert rep["score"]["total"] == 100 and "Decision matrix: 100/100 -> CONFIRMED (htf 25, zone 15" in pg.format_block(rep, "XAUUSD")
+    assert rep["score"]["total"] == 100 and "Decision matrix: 100/100 -> CONFIRMED (htf 25, kill_zone 15" in pg.format_block(rep, "XAUUSD")

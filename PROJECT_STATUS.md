@@ -265,3 +265,6 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 
 ## 15 Dec - indicators_quant.py (stage 1)
 New standalone module + 10 tests; full suite 822 passed. Not used by unified_engine.py yet: stage 2 (integration, third 0-100 matrix, alert text) waits for the owner's confirmation and decisions on the matrix/stop conflicts.
+
+## 15 Dec - stage 2: quant matrix integrated (831 tests pass)
+selective.py stores `qx` (indicators_quant.signal_view); unified_engine default score model `quant`; alert lines in unified / telegram_alerts / flip_ifvg. Unmeasured: compare `legacy_score` with real results. Stop multiplier not changed.

@@ -285,3 +285,76 @@ def summary_line(s):
     if dv:
         parts.append(f"RSI {dv['type']} divergence")
     return " | ".join(parts)
+
+
+# ----------------------------------------------------------------------------------------------------------------------------------------- stage 2 helpers
+def recent_displacement(bars, side, atr, n=3, mult=DISPLACEMENT_MULT):
+    """True when one of the last n closed bars is a displacement candle (body > mult x ATR) in the trade direction. None when the ATR is unknown."""
+    if not atr or not bars:
+        return None
+    for b in bars[-n:]:
+        body = float(b["close"]) - float(b["open"])
+        if abs(body) > mult * atr and (body > 0) == (side == "buy"):
+            return True
+    return False
+
+
+def h1_room(h1_bars, side, entry, sl, k=2, lookback=120):
+    """Room to the nearest H1 swing in the trade direction, in multiples of the stop distance: (room / |entry - sl|). No swing ahead = open path (large value).
+    None when the data is missing. A BUY looks for the nearest swing HIGH above entry, a SELL for the nearest swing LOW below it."""
+    risk = abs(entry - sl) if entry is not None and sl is not None else 0
+    if not risk or not h1_bars or len(h1_bars) < 2 * k + 3:
+        return None
+    seg = h1_bars[-lookback:]
+    if side == "buy":
+        lv = [float(seg[i]["high"]) for i in _swings([float(b["high"]) for b in seg], k, "high")]
+        ahead = [x - entry for x in lv if x > entry]
+    else:
+        lv = [float(seg[i]["low"]) for i in _swings([float(b["low"]) for b in seg], k, "low")]
+        ahead = [entry - x for x in lv if x < entry]
+    return (min(ahead) / risk) if ahead else 99.0
+
+
+def signal_view(m5, c15, h1, now_ts, side, market=None, entry=None, sl=None):
+    """Compact, JSON-safe readings stored with the signal (setup['qx']) and used by protocol_grading.matrix_quant and the alert line. Never raises."""
+    out = {"atr": None, "rvol": None, "adx": None, "regime": None, "vwap_z": None, "vwap_zone": None, "vwap_ok": None, "vwap_reason": None,
+           "displacement": None, "divergence": None, "squeeze": None, "room": None}
+    try:
+        a = atr14(c15)
+        out["atr"] = round(a, 5) if a else None
+        out["displacement"] = recent_displacement(c15, side, a)
+        vb = session_vwap(m5, now_ts, market)
+        ok, why = vwap_gate(side, vb)
+        out.update(vwap_ok=ok, vwap_reason=why)
+        if vb:
+            out.update(vwap_z=round(vb["z"], 2), vwap_zone=vb["zone"])
+        rg = regime(c15)
+        if rg:
+            out.update(adx=round(rg["adx"], 1), regime=rg["regime"])
+        rv = rvol_same_hour(c15)
+        out["rvol"] = round(rv, 2) if rv is not None else None
+        zone = (entry, entry) if entry is not None else None
+        dv = rsi_divergence(c15, zone=None)
+        if dv and ((dv["type"] == "bullish") == (side == "buy")):
+            out["divergence"] = dv["type"]
+        sq = ttm_squeeze(c15)
+        if sq:
+            out["squeeze"] = "fired" if sq["fired"] and (sq["direction"] == "up") == (side == "buy") else "on" if sq["on"] else None
+        out["room"] = h1_room(h1, side, entry, sl)
+    except Exception:                                              # noqa: BLE001
+        pass
+    return out
+
+
+def view_line(v):
+    """Alert text from signal_view data: 'RVOL: 1.8x | ADX: 28 | VWAP: Discount | Squeeze fired | RSI bullish divergence'. Unknown values say n/a."""
+    if not v:
+        return "Quant: n/a"
+    parts = [f"RVOL: {v['rvol']:.1f}x" if v.get("rvol") is not None else "RVOL: n/a (no volume)",
+             f"ADX: {v['adx']:.0f}" if v.get("adx") is not None else "ADX: n/a",
+             "VWAP: " + str(v["vwap_zone"]).replace("_", " ").capitalize() if v.get("vwap_zone") else "VWAP: n/a"]
+    if v.get("squeeze"):
+        parts.append("Squeeze " + v["squeeze"])
+    if v.get("divergence"):
+        parts.append(f"RSI {v['divergence']} divergence")
+    return " | ".join(parts)
