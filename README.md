@@ -818,3 +818,6 @@ Check on Termux: `python -m py_compile indicators_quant.py && echo ok`. Tests: `
 Default `SCORE_MODEL=quant` (`protocol_grading.matrix_quant`): HTF + VWAP 25, sweep + RVOL 25, MSS/FVG-OB + displacement 25, extra (ADX>25 / RSI divergence / squeeze fired) 15, clear H1 path 10.
 Vetoes cap the total at 64: BUY above +2 sigma / SELL below -2 sigma of the session VWAP; ADX < 20 unless it is a reversal after a sweep. No volume = RVOL earns nothing (never guessed).
 `SCORE_MODEL=matrix` = the first matrix, `SCORE_MODEL=legacy` = the old vote score. Alerts (unified, Telegram, IFVG) show `RVOL: 1.8x | ADX: 28 | VWAP: Discount`. The stop engine is NOT changed yet (0.25 x ATR vs 0.5 x ATR is still open).
+
+## Stop buffer 0.25 x ATR (15 Dec, owner's decision)
+`stop_engine.buffer` now uses 0.25 x ATR (+ the spread weight) behind the structure for every asset class (was 0.50 forex / 0.70 gold, indices, crypto). Tighter stop = smaller risk per lot but more exits by a wick. `STOP_ATR_MULT=legacy` restores the old values, a number overrides it. Watch the first trades.

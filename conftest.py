@@ -24,6 +24,7 @@ def isolated_defaults(monkeypatch, tmp_path):
     monkeypatch.setenv("SHADOW_FILE", str(tmp_path / "shadow_scores.jsonl"))
     monkeypatch.setenv("KENAN_V2", "0")             # the older tests pin the pre-v2 defaults; the v2 tests set KENAN_V2=1 themselves
     monkeypatch.setenv("SCORE_MODEL", "legacy")     # the older tests pin the vote-weighted score; the matrix tests set SCORE_MODEL=matrix themselves
+    monkeypatch.setenv("STOP_ATR_MULT", "legacy")   # older tests pin the per-class 0.5/0.7 ATR buffer; test_dynamic_stop sets it itself
     monkeypatch.setenv("FIB_GATE", "0")             # the older detector tests do not build a Fibonacci leg; the Fibonacci tests switch it on
     import session_alerts
     monkeypatch.setattr(session_alerts, "_LOADED", False)

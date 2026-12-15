@@ -11,6 +11,7 @@ Nothing here promises a result. Pure functions: no files, no network, no clock."
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
@@ -75,11 +76,25 @@ def structural_anchor(side: str, sweep_extreme: Optional[float], swing_extreme: 
     return min(levels) if side == "buy" else max(levels)
 
 
+DYNAMIC_ATR_MULT = 0.25      # 15 Dec decision of the owner: the buffer behind the structure is 0.25 x ATR (+ the spread weight) for every asset class
+
+
+def atr_mult(asset: AssetClass) -> float:
+    """ATR buffer behind the structural anchor. Default 0.25 (owner's decision). STOP_ATR_MULT=legacy brings back the per-class 0.50 / 0.70; a number overrides it."""
+    v = os.environ.get("STOP_ATR_MULT", "").strip().lower()
+    if v == "legacy":
+        return PARAMS[asset].atr_mult
+    try:
+        return float(v) if v else DYNAMIC_ATR_MULT
+    except ValueError:
+        return DYNAMIC_ATR_MULT
+
+
 def buffer(asset: AssetClass, atr: float, spread: float) -> float:
     if atr <= 0 or spread < 0:
         raise ValueError("atr must be > 0 and spread >= 0")
     p = PARAMS[asset]
-    return p.atr_mult * atr + p.spread_weight * spread
+    return atr_mult(asset) * atr + p.spread_weight * spread
 
 
 def hard_sl(side: str, anchor: float, atr: float, spread: float, asset: AssetClass,

@@ -268,3 +268,6 @@ New standalone module + 10 tests; full suite 822 passed. Not used by unified_eng
 
 ## 15 Dec - stage 2: quant matrix integrated (831 tests pass)
 selective.py stores `qx` (indicators_quant.signal_view); unified_engine default score model `quant`; alert lines in unified / telegram_alerts / flip_ifvg. Unmeasured: compare `legacy_score` with real results. Stop multiplier not changed.
+
+## 15 Dec - stop buffer 0.25 x ATR (833 tests pass)
+stop_engine.atr_mult default 0.25; revert with STOP_ATR_MULT=legacy. Not measured on real trades yet.
