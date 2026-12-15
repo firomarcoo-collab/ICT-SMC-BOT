@@ -262,3 +262,6 @@ Root cause: no main-chain signal existed, so the trace printed the main chain's 
 - 15 Dec: Chart tab draws M15 candlesticks (last 60) with Entry/SL/TP lines; 'open chart' button on open trade cards.
 - 15 Dec: 'مهارات التداول' card in the Office tab (review, analyst 4/4, health). 802 tests.
 - 15 Dec: decision matrix 0-100 replaces the vote-weighted score as the decision (SCORE_MODEL=legacy to revert; legacy_score recorded); Kalman / VWAP bands / RVOL / absorption added to indicators.py (observed). Fixed: protocol evaluate now reads the real stored main layout (leg, parts under 'setup'). 812 tests.
+
+## 15 Dec - indicators_quant.py (stage 1)
+New standalone module + 10 tests; full suite 822 passed. Not used by unified_engine.py yet: stage 2 (integration, third 0-100 matrix, alert text) waits for the owner's confirmation and decisions on the matrix/stop conflicts.
