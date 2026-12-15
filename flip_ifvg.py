@@ -211,6 +211,32 @@ def confluence_block(c, confirmed, lang="en"):
                       f"- Effect of the missing: {'; '.join(effect) or 'full confluence, no effect'}"])
 
 
+def action_plan(kind, market, side, invalidation, targets, lang="en", old_side=None):
+    """The executable Action Plan block for MT5 (text only, no decisions). Arabic when lang == 'ar'."""
+    ar = lang == "ar"
+    head = side.upper()
+    side_ar = "شراء (BUY)" if head == "BUY" else "بيع (SELL)"
+    tgt = " / ".join(targets) if targets else ("لا سيولة واضحة" if ar else "no clear liquidity")
+    if kind == "FLIP":
+        old = (old_side or ("buy" if side == "sell" else "sell")).upper()
+        old_ar = "شراء" if old == "BUY" else "بيع"
+        if ar:
+            return (f"🧭 ماذا تفعل الآن (خطة العمل):\n1️⃣ إذا لديك صفقة {old_ar} مفتوحة على {market}: أغلقها أو انقل الوقف إلى التعادل فورًا.\n"
+                    f"2️⃣ لا تفتح صفقة {side_ar} الآن، انتظر إعادة الاختبار وإغلاق شمعة M15 للتأكيد.")
+        return (f"🧭 WHAT TO DO NOW (Action Plan):\n1. If you hold an open {old} on {market}: close it or move the SL to break-even immediately.\n"
+                f"2. Do NOT enter {head} yet: wait for the retest + a closed M15 confirmation candle.")
+    if kind in ("CONFIRMED", "FINAL"):
+        if ar:
+            return (f"🧭 ماذا تفعل الآن على MT5:\n1️⃣ افتح صفقة {side_ar} على {market} الآن بسعر السوق.\n"
+                    f"2️⃣ ضع وقف الخسارة (SL) بعد مستوى الإبطال ({invalidation}) بقليل.\n"
+                    f"3️⃣ ضع الأهداف (TP1 / TP2) عند: {tgt}، وانقل الوقف إلى الدخول عند وصول TP1.")
+        return (f"🧭 ACTION PLAN ON MT5:\n1. Open {head} on {market} now at market price.\n"
+                f"2. Set the Stop Loss just beyond the invalidation ({invalidation}).\n3. Set TP1/TP2 at: {tgt}; move the SL to entry once TP1 hits.")
+    if ar:
+        return f"🧭 ماذا تفعل الآن:\n⏳ الإعداد قيد التشكل: لا تدخل الآن، راقب {market} وانتظر إغلاق شمعة M15 للتأكيد."
+    return f"🧭 ACTION PLAN:\n⏳ Setup forming: do NOT enter yet. Watch {market} for a closed M15 confirmation."
+
+
 def render(kind, market, side, tf, h1, session, reason, invalidation, targets, confluence, lang="en", old_side=None,
            suggested=None, score=None, parts=None, quant=None):
     """The three alert layouts. kind: SETUP | CONFIRMED | FLIP. Text only, no decisions."""
@@ -233,6 +259,7 @@ def render(kind, market, side, tf, h1, session, reason, invalidation, targets, c
                  (f"⏳ صلاحية الإشارة: {ttl} ساعات | الحالة: CONFIRMED" if ar else f"⏳ Signal expiry: {ttl} h | Status: CONFIRMED"),
                  ("⚠️ إشارة فقط: نفّذ الصفقة بنفسك في MT5. لا نسبة نجاح مضمونة." if ar
                   else "⚠️ Signal only: place the trade yourself in MT5. No win rate is guaranteed.")]
+        lines.insert(-1, action_plan("FINAL", market, side, invalidation, targets, lang))
         return "\n".join(l for l in lines if l)
     if kind == "FLIP":
         old = (old_side or ("buy" if side == "sell" else "sell")).upper()
@@ -260,7 +287,9 @@ def render(kind, market, side, tf, h1, session, reason, invalidation, targets, c
             lines.append(("📐 مقترح للتحليل: " if ar else "📐 Suggested (analysis): ") + suggested)
         if quant:
             lines.append(("📈 المؤشرات: " if ar else "📈 Indicators: ") + quant)
-    lines.append("⚠️ ملاحظة: تنبيه تحليل ومراقبة فقط — وليس أمراً تنفيذياً تلقائياً." if ar
+    lines.append(action_plan(kind, market, side, invalidation, targets, lang, old_side))
+    lines.append("⚠️ ملاحظة: إشارة للتنفيذ اليدوي على MT5 — وليست أمراً تلقائياً." if ar and kind == "CONFIRMED" else
+                 "⚠️ ملاحظة: تنبيه تحليل ومراقبة فقط — وليس أمراً تنفيذياً تلقائياً." if ar
                  else "⚠️ Note: analysis and watch alert only, not an automatic order.")
     return "\n".join(lines)
 
