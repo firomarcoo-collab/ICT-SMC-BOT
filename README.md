@@ -827,3 +827,6 @@ Two buttons under the chart open the installed MT5 (or MT4) / TradingView app fo
 
 ## Why no CONFIRMED appeared (16 Dec fix)
 The quant matrix was almost unreachable: feeds without volume lost the 10 RVOL points and the displacement had to be in the last 3 bars. Now: no volume = those 10 points leave the scale (total x 100/90), displacement looked for in the last 8 M15 bars, and every SETUP/IGNORE reason lists the matrix parts so the missing points are visible. The thresholds (65 / 80) and the vetoes did not change. Unmeasured on live data.
+
+## Network retries (16 Dec)
+Validation showed hundreds of `Connection reset by peer` warnings across all markets (Yahoo from the phone). `fetch_json` now retries a dropped connection twice (0.7 s, 1.4 s; `FETCH_RETRIES=0` turns it off). HTTP errors (404, 429, 5xx) are never retried here. 30-day BTC replay (8639 M5 bars): the selective engine gave 0 READY signals; the blockers are its mandatory gates (M15 structure against the side, no retested zone, HTF conflict), not the score matrix. One month, one asset: no conclusion about the strategy.

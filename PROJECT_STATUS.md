@@ -276,3 +276,6 @@ stop_engine.atr_mult default 0.25; revert with STOP_ATR_MULT=legacy. Not measure
 
 ## 16 Dec - matrix reachability fix (833 tests pass)
 Cause of "no CONFIRMED": max realistic score fell near 80. Fix above. If still nothing after a day, send the alert reasons ("matrix parts: ...") from `python unified_engine.py` / the logs.
+
+## 16 Dec - fetch retries + replay finding (836 tests pass)
+fetch_json retries network drops. BTC 30-day replay: 0 selective signals (gates, not the matrix). Next: replay the IFVG / displacement engines on the same file; fix failing feeds (US100 / US30 / XAUUSD on Yahoo).
