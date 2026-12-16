@@ -823,7 +823,7 @@ Vetoes cap the total at 64: BUY above +2 sigma / SELL below -2 sigma of the sess
 `stop_engine.buffer` now uses 0.25 x ATR (+ the spread weight) behind the structure for every asset class (was 0.50 forex / 0.70 gold, indices, crypto). Tighter stop = smaller risk per lot but more exits by a wick. `STOP_ATR_MULT=legacy` restores the old values, a number overrides it. Watch the first trades.
 
 ## App: open MT5 / TradingView from the Chart tab (15 Dec)
-Two buttons under the chart open the installed MT5 (or MT4) / TradingView app for the market shown (a toast names the symbol). Not installed: MT5 opens its store page, TradingView opens the web chart of the symbol. Signals only, nothing is traded from the app. Manifest `<queries>` lets Android 11+ see those packages. Not tested on a phone yet.
+Two buttons under the chart: MT5 (or MT4, the installed app; else its store page) and Investing (16 Dec, owner's choice: opens `https://m.sa.investing.com/markets/` in the browser / Investing app; a toast names the symbol to search for. Deep links per symbol were not verified, so the page is the general markets list). Signals only, nothing is traded from the app. Manifest `<queries>` lets Android 11+ see those packages. Not tested on a phone yet.
 
 ## Why no CONFIRMED appeared (16 Dec fix)
 The quant matrix was almost unreachable: feeds without volume lost the 10 RVOL points and the displacement had to be in the last 3 bars. Now: no volume = those 10 points leave the scale (total x 100/90), displacement looked for in the last 8 M15 bars, and every SETUP/IGNORE reason lists the matrix parts so the missing points are visible. The thresholds (65 / 80) and the vetoes did not change. Unmeasured on live data.

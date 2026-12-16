@@ -12,7 +12,6 @@
     <queries>
         <package android:name="net.metaquotes.metatrader5" />
         <package android:name="net.metaquotes.metatrader4" />
-        <package android:name="com.tradingview.tradingviewapp" />
     </queries>
 
     <application
