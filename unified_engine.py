@@ -534,6 +534,8 @@ def _decide(market, now_ts=None, d=None):
                 return out
             out["fib"] = "WAIVED: " + why + f"; not inside the zone: {', '.join(bad)}"
     if score < min_score():
+        if out.get("matrix"):
+            out["reasons"].append("matrix parts: " + ", ".join(f"{k} {v}" for k, v in out["matrix"].items()))
         out["reasons"].append(f"score {score:.0f}/100 is below the minimum {min_score():.0f}"
                               + (" (SETUP: watch only, no entry signal)" if score >= setup_min() else ""))
         out["setup"] = score >= setup_min()

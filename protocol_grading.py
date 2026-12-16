@@ -282,7 +282,7 @@ def matrix_score(m, now_ts):
 def matrix_quant(m, now_ts):
     """The quantitative decision matrix, 0-100 (15 Dec, second directive; default score model 'quant'):
       HTF H4/H1 direction (15) + session-VWAP position (10)                     = 25
-      liquidity sweep (15) + RVOL >= 1.5 (10; n/a without volume, never guessed) = 25
+      liquidity sweep (15) + RVOL >= 1.5 (10; n/a without volume: those 10 points leave the scale, total x 100/90, never guessed) = 25
       MSS / FVG-OB structure (15) + displacement body > 1.2 ATR (10)            = 25
       extra: ADX > 25 or RSI divergence or TTM squeeze fired                    = 15
       clear H1 path (room to the next H1 swing >= 1.5 x SL)                     = 10
@@ -308,6 +308,8 @@ def matrix_quant(m, now_ts):
     parts = {"htf_vwap": htf + vwap, "sweep_rvol": sweep + (10 if rv is not None and rv >= 1.5 else 0),
              "structure_disp": structure + (10 if q.get("displacement") else 0), "extra": extra, "clear_path": path}
     total = sum(parts.values())
+    if rv is None:                                                 # no volume in the feed: the 10 RVOL points cannot be earned, so they are left out of the scale (90 -> 100)
+        total = round(100.0 * total / 90)
     notes = []
     if q.get("vwap_ok") is False:
         notes.append(q.get("vwap_reason") or "VWAP sigma block")

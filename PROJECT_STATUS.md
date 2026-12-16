@@ -273,3 +273,6 @@ selective.py stores `qx` (indicators_quant.signal_view); unified_engine default 
 stop_engine.atr_mult default 0.25; revert with STOP_ATR_MULT=legacy. Not measured on real trades yet.
 
 ## 15 Dec - app: MT5 / TradingView buttons in the Chart tab (CI build verifies it compiles)
+
+## 16 Dec - matrix reachability fix (833 tests pass)
+Cause of "no CONFIRMED": max realistic score fell near 80. Fix above. If still nothing after a day, send the alert reasons ("matrix parts: ...") from `python unified_engine.py` / the logs.

@@ -20,7 +20,9 @@ def test_full_marks_is_100_and_confirmed():
 
 def test_no_volume_earns_nothing_for_rvol_but_can_still_confirm():
     r = pg.matrix_quant(m(qx={"rvol": None}), 0)
-    assert r["parts"]["sweep_rvol"] == 15 and r["total"] == 90 and r["grade"] == "CONFIRMED"
+    assert r["parts"]["sweep_rvol"] == 15 and r["total"] == 100 and r["grade"] == "CONFIRMED"      # 90 of 90 reachable points, scaled
+    weak = pg.matrix_quant(m(qx={"rvol": None, "displacement": False, "adx": 22}), 0)
+    assert weak["total"] == round(100 * 65 / 90) == 72 and weak["grade"] == "SETUP"
 
 
 def test_bands():

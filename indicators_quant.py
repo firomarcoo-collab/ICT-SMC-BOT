@@ -288,8 +288,8 @@ def summary_line(s):
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------------- stage 2 helpers
-def recent_displacement(bars, side, atr, n=3, mult=DISPLACEMENT_MULT):
-    """True when one of the last n closed bars is a displacement candle (body > mult x ATR) in the trade direction. None when the ATR is unknown."""
+def recent_displacement(bars, side, atr, n=8, mult=DISPLACEMENT_MULT):
+    """True when one of the last n closed bars (8 x M15 = 2 hours: the entry is a retest of the break, not the break candle itself) is a displacement candle (body > mult x ATR) in the trade direction. None when the ATR is unknown."""
     if not atr or not bars:
         return None
     for b in bars[-n:]:
