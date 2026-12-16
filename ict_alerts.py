@@ -46,6 +46,7 @@ def print(*args, **kwargs):          # noqa: A001 - Arabic on the Termux screen 
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -140,9 +141,23 @@ if os.environ.get("TWELVEDATA_API_KEY", "").strip():   # a free Twelve Data key 
 # ===== Data =====
 
 def fetch_json(url):
+    """One GET. A dropped connection (reset by peer, timeout, DNS blip) is retried twice with a short pause (FETCH_RETRIES, default 2); an HTTP error
+    (404, 429, 5xx) is NOT retried here: the caller's host / stand-in fallback handles it and a blocked host is never hammered."""
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode())
+    try:
+        tries = max(0, int(os.environ.get("FETCH_RETRIES", "2")))
+    except ValueError:
+        tries = 2
+    for attempt in range(tries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode())
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+            if attempt >= tries:
+                raise
+            time.sleep(0.7 * (attempt + 1))
 
 
 def parse_binance(rows):
