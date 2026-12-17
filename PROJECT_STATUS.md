@@ -279,3 +279,6 @@ Cause of "no CONFIRMED": max realistic score fell near 80. Fix above. If still n
 
 ## 16 Dec - fetch retries + replay finding (836 tests pass)
 fetch_json retries network drops. BTC 30-day replay: 0 selective signals (gates, not the matrix). Next: replay the IFVG / displacement engines on the same file; fix failing feeds (US100 / US30 / XAUUSD on Yahoo).
+
+## 17 Dec - chart_structure.py (843 tests pass)
+New module + 7 tests, wired into signal_view / matrix extra / alert line. The first directive items that already existed were not duplicated (spread 15%, lot size, Action Plan, Kalman, absorption).

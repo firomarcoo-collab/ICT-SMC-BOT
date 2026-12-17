@@ -284,7 +284,7 @@ def matrix_quant(m, now_ts):
       HTF H4/H1 direction (15) + session-VWAP position (10)                     = 25
       liquidity sweep (15) + RVOL >= 1.5 (10; n/a without volume: those 10 points leave the scale, total x 100/90, never guessed) = 25
       MSS / FVG-OB structure (15) + displacement body > 1.2 ATR (10)            = 25
-      extra: ADX > 25 or RSI divergence or TTM squeeze fired                    = 15
+      extra: ADX > 25 or RSI divergence or TTM squeeze fired or Kalman supports  = 15
       clear H1 path (room to the next H1 swing >= 1.5 x SL)                     = 10
     Vetoes (total capped at 64 = IGNORE): BUY above +2 sigma / SELL below -2 sigma of the session VWAP; ADX < 20 (range) for anything but a reversal after a sweep.
     < 65 ignored, 65-79 SETUP (watch only), >= 80 CONFIRMED. Missing data earns nothing."""
@@ -302,7 +302,7 @@ def matrix_quant(m, now_ts):
     rv = q.get("rvol")
     sweep = 15 if c.get("liquidity") else 0
     structure = 15 if (c.get("bos_mss") and c.get("fvg_ob")) else 8 if (c.get("bos_mss") or c.get("fvg_ob")) else 0
-    extra = 15 if ((q.get("adx") or 0) > 25 or q.get("divergence") or q.get("squeeze") == "fired") else 0
+    extra = 15 if ((q.get("adx") or 0) > 25 or q.get("divergence") or q.get("squeeze") == "fired" or q.get("kalman") == "supports") else 0
     room = q.get("room")
     path = 10 if (room is not None and room >= 1.5) else 5 if (room is None and c.get("sr") is not False) else 0
     parts = {"htf_vwap": htf + vwap, "sweep_rvol": sweep + (10 if rv is not None and rv >= 1.5 else 0),

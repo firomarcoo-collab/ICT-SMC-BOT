@@ -318,7 +318,7 @@ def h1_room(h1_bars, side, entry, sl, k=2, lookback=120):
 def signal_view(m5, c15, h1, now_ts, side, market=None, entry=None, sl=None):
     """Compact, JSON-safe readings stored with the signal (setup['qx']) and used by protocol_grading.matrix_quant and the alert line. Never raises."""
     out = {"atr": None, "rvol": None, "adx": None, "regime": None, "vwap_z": None, "vwap_zone": None, "vwap_ok": None, "vwap_reason": None,
-           "displacement": None, "divergence": None, "squeeze": None, "room": None}
+           "displacement": None, "divergence": None, "squeeze": None, "room": None, "amd": None, "kalman": None}
     try:
         a = atr14(c15)
         out["atr"] = round(a, 5) if a else None
@@ -341,6 +341,18 @@ def signal_view(m5, c15, h1, now_ts, side, market=None, entry=None, sl=None):
         if sq:
             out["squeeze"] = "fired" if sq["fired"] and (sq["direction"] == "up") == (side == "buy") else "on" if sq["on"] else None
         out["room"] = h1_room(h1, side, entry, sl)
+        try:                                                       # chart_structure: liquidity pools on H1, AMD, Kalman (each one may be unknown)
+            import chart_structure as cs
+            lv = cs.liquidity_levels(h1)
+            br = cs.barrier_room(lv, side, entry, sl)
+            if br and br["room"] is not None:
+                out["room"] = br["room"] if out["room"] is None else min(out["room"], br["room"])
+            av = cs.amd_view(c15, now_ts, side)
+            out["amd"] = av["phase"] + ("/aligned" if av.get("aligned") else "") if av else None
+            kv = cs.kalman_view(c15, side)
+            out["kalman"] = ("supports" if kv["supports"] else "overextended" if kv["overextended"] else "against") if kv else None
+        except Exception:                                          # noqa: BLE001
+            pass
     except Exception:                                              # noqa: BLE001
         pass
     return out
@@ -357,4 +369,8 @@ def view_line(v):
         parts.append("Squeeze " + v["squeeze"])
     if v.get("divergence"):
         parts.append(f"RSI {v['divergence']} divergence")
+    if v.get("amd"):
+        parts.append("AMD " + str(v["amd"]).replace("/", " "))
+    if v.get("kalman") == "supports":
+        parts.append("Kalman supports")
     return " | ".join(parts)
