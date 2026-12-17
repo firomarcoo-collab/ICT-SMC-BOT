@@ -24,7 +24,7 @@ LOOKBACK = 12              # a break older than this many M15 candles is not a f
 MAX_BARS = 32              # an IFVG setup older than this many M15 candles expires
 CHASE_ATR = 1.0            # price this far from the zone without a retest = missed, do not chase
 MIN_ROOM_R = 1.0           # the next liquidity must be at least this many R away
-SL_ATR = 0.5               # Hard SL: behind the sweep / swing extreme by this many ATR (IFVG_SL_ATR overrides)
+SL_ATR = 0.5               # legacy Hard SL buffer (STOP_ATR_MULT=legacy). Since 17 Dec the default follows the owner's 0.25 x ATR like stop_engine; IFVG_SL_ATR overrides
 SWING_BARS = 24            # M15 candles looked at (up to the break) for the sweep / swing extreme
 DEPTH_LOW, DEPTH_HIGH = 0.50, 0.75   # optimal entry: 50%-75% into the IFVG, measured from the edge price comes from
 STRONG_SESSIONS = ("London", "London / New York pre-open", "New York open", "New York")
@@ -314,8 +314,22 @@ def optimal_entry(zone, side, close):
     return (close, True) if close <= hi else (tgt, False)
 
 
+def sl_atr():
+    """Hard SL buffer in ATR: IFVG_SL_ATR if set, else the project-wide STOP_ATR_MULT (a number, default 0.25; 'legacy' = the old 0.5)."""
+    v = os.environ.get("IFVG_SL_ATR")
+    if v:
+        return float(v)
+    w = (os.environ.get("STOP_ATR_MULT") or "").strip().lower()
+    if w == "legacy":
+        return SL_ATR
+    try:
+        return float(w) if w else 0.25
+    except ValueError:
+        return 0.25
+
+
 def hard_sl(side, extreme, atr):
-    m = float(os.environ.get("IFVG_SL_ATR") or SL_ATR) * (atr or 0)
+    m = sl_atr() * (atr or 0)
     return extreme + m if side == "sell" else extreme - m
 
 
@@ -452,7 +466,7 @@ def process(state, market, m15, m5, h1_trend, now, lang="en", digits=2, calendar
                 tps = [_f(t["price"], digits) for t in tg]
                 tgt_txt = [f"{_f(t['price'], digits)} ({t['name']})" for t in tg]
                 be = " (انقل الوقف إلى التعادل عندها)" if ar else " (move the stop to break-even there)"
-                slw = float(os.environ.get('IFVG_SL_ATR') or SL_ATR)
+                slw = sl_atr()
                 above = "أعلى" if side == "sell" else "أسفل"
                 if ar:
                     sug = ("الدخول الأمثل " + _f(entry, digits) + (" (سعر السوق: إغلاق M5 داخل نطاق 50-75% أصلاً)" if is_market

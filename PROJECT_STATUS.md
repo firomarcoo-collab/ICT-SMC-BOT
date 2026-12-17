@@ -282,3 +282,6 @@ fetch_json retries network drops. BTC 30-day replay: 0 selective signals (gates,
 
 ## 17 Dec - chart_structure.py (843 tests pass)
 New module + 7 tests, wired into signal_view / matrix extra / alert line. The first directive items that already existed were not duplicated (spread 15%, lot size, Action Plan, Kalman, absorption).
+
+## 17 Dec - trader skill integration (846 tests pass)
+Only one real gap existed (IFVG stop 0.5 vs project 0.25 ATR): unified. Pulse / correlation guard tests added. Historical example check only possible on the BTC file (0 selective signals, nothing to compare for other markets).
