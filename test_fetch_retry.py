@@ -52,3 +52,11 @@ def test_http_errors_are_not_retried(monkeypatch):
     except urllib.error.HTTPError:
         pass
     assert calls["n"] == 1
+
+
+def test_yahoo_empty_result_gives_a_readable_reason():
+    import pytest
+    with pytest.raises(ValueError, match="no data"):
+        ia.parse_yahoo({"chart": {"result": [], "error": None}})
+    with pytest.raises(ValueError, match="Not Found"):
+        ia.parse_yahoo({"chart": {"result": None, "error": {"code": "Not Found", "description": "No data found, symbol may be delisted"}}})

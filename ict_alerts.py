@@ -193,7 +193,11 @@ def _twelvedata_candles(symbol, tf):
 
 
 def parse_yahoo(data):
-    result = data["chart"]["result"][0]
+    chart = (data or {}).get("chart") or {}
+    if not chart.get("result"):
+        err = chart.get("error") or {}
+        raise ValueError("Yahoo returned no data for this symbol" + (f": {err.get('code')} {str(err.get('description'))[:60]}" if err else " (empty result: symbol unknown or its market is closed)"))
+    result = chart["result"][0]
     quote = result["indicators"]["quote"][0]
     out = []
     for i, t in enumerate(result.get("timestamp") or []):
