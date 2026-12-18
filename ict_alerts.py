@@ -129,6 +129,24 @@ for _n, _id in FUTURES_IDS.items():  # FUTURES=1 for all, or a list such as FUTU
         INSTRUMENTS[_n]["id"] = _id
 
 
+YAHOO_FUTURES_LAG_MIN = 12     # Yahoo's free futures quotes (NQ=F, YM=F, GC=F) run about 10 minutes behind the market
+
+
+def feed_lag_sec(name):
+    """Seconds the feed of this market is ALLOWED to lag behind the clock before the scan calls it delayed / not fresh.
+    FEED_LAG_MIN_<MARKET> or FEED_LAG_MIN (minutes) overrides; otherwise 12 min for a Yahoo futures id (ends with '=F'), else 0 (strict).
+    A delayed feed is never hidden: the confirmed alert carries a 'feed delayed' line telling you to check the live price in MT5."""
+    for key in (f"FEED_LAG_MIN_{str(name).upper()}", "FEED_LAG_MIN"):
+        v = os.environ.get(key)
+        if v not in (None, ""):
+            try:
+                return max(0, int(float(v) * 60))
+            except ValueError:
+                pass
+    inst = INSTRUMENTS.get(name) or {}
+    return YAHOO_FUTURES_LAG_MIN * 60 if inst.get("source") == "yahoo" and str(inst.get("id", "")).endswith("=F") else 0
+
+
 TD_TF = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "1h", "4h": "4h", "1d": "1day"}
 TD_DEFAULT_SYMBOLS = {"US100": "NDX", "US30": "DJI"}      # Twelve Data names; override with TWELVEDATA_SYMBOL_US100 / _US30
 if os.environ.get("TWELVEDATA_API_KEY", "").strip():   # a free Twelve Data key adds a second source for the US indices
@@ -403,7 +421,7 @@ def analyze(name, cfg, now_ts, seen, offsets=None, opts=None, tf="5m"):
     forming = now_ts - now_ts % bar
     newest = int(r[0]["time"].timestamp())
 
-    if now_ts - newest > stale_after(bar):
+    if now_ts - newest > stale_after(bar) + feed_lag_sec(name):
         age_min = (now_ts - newest) // 60
         return f"{name}: market closed or data delayed (last candle {age_min} min old)", []
 
@@ -912,7 +930,7 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
     except Exception as _e:                                           # noqa: BLE001
         log.info("concept_features shadow skipped for %s: %s", name, _e)
     m5_closed = selective.closed_only(data["m5"], 300, now_ts)
-    if m5_closed and int(m5_closed[-1]["time"].timestamp()) + 300 < now_ts - now_ts % 300:
+    if m5_closed and int(m5_closed[-1]["time"].timestamp()) + 300 < now_ts - now_ts % 300 - feed_lag_sec(name):
         return f"{name}: waiting for the latest M5 candle to be listed", None, True
     for tf, key in SELECTIVE_TFS:  # same data-quality gate as the other engines
         quality = data_layer.check_candles(data[key], tf, now_ts, inst["source"] == "binance", min_bars=1)
@@ -1662,6 +1680,7 @@ def run():
                                 notify(txt_, alert=(st_ in ("CANCELLED", "WARNING", "INVALIDATED")))
                         except Exception as e:                       # noqa: BLE001
                             log.warning("unified cancel check failed for %s: %s", name, e)
+                        unified_engine.FEED_LAG[mkt] = feed_lag_sec(name)
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,
                                                         gate=analysis_gate(name, now_ts, offsets) if trade_analysis.enabled() else None)
                         gw = unified_engine.gold_watch(mkt, now_ts) if not lagging else None

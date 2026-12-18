@@ -285,3 +285,6 @@ New module + 7 tests, wired into signal_view / matrix extra / alert line. The fi
 
 ## 17 Dec - trader skill integration (846 tests pass)
 Only one real gap existed (IFVG stop 0.5 vs project 0.25 ATR): unified. Pulse / correlation guard tests added. Historical example check only possible on the BTC file (0 selective signals, nothing to compare for other markets).
+
+## 18 Dec - feed lag allowance for Yahoo futures (851 tests pass)
+Cause of "no US100 / US30 signals": 10-minute Yahoo futures delay vs strict freshness gates. Fixed with feed_lag_sec + a visible warning in the alert. Not measured live: wait for the first US session and check validation_report.

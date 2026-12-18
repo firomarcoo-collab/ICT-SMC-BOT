@@ -51,12 +51,17 @@ def min_score():
         return float(MIN_SCORE)
 
 
-def fresh_limit():
-    """Seconds after the closing of the M15 confirmation candle during which a NEW confirmation may still be issued (0 = check off)."""
+FEED_LAG = {}                      # market -> seconds its feed is allowed to lag (set by ict_alerts.feed_lag_sec; a Yahoo futures feed runs ~10 min behind)
+
+
+def fresh_limit(market=None):
+    """Seconds after the closing of the M15 confirmation candle during which a NEW confirmation may still be issued (0 = check off).
+    A market whose feed is known to lag gets that lag added, otherwise a delayed feed could never confirm anything."""
     try:
-        return int(float(os.environ.get("CONFIRM_FRESH_S") or 420))
+        base = int(float(os.environ.get("CONFIRM_FRESH_S") or 420))
     except ValueError:
-        return 420
+        base = 420
+    return base + int(FEED_LAG.get(_canon(market), 0)) if base and market else base
 
 
 def min_net_rr():
@@ -466,7 +471,7 @@ def _decide(market, now_ts=None, d=None):
         out["reasons"].append("setup invalidated: " + str(d["invalid"][main["id"]]))
         out["invalidated"] = True
         return out
-    lim = fresh_limit()
+    lim = fresh_limit(market)
     if lim and main["id"] not in d["sent"] and main.get("bar_time") is not None:
         age = now_ts - (_bar_ts(main["bar_time"]) + TF_SEC["main"])
         if age > lim:                                              # an expired confirmation is never issued as a new entry
@@ -664,6 +669,8 @@ def format_alert(res, digits=2, now_ts=None):
         _agreement_line(res, now_ts),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
         f"Signal time: {_utc(now_ts)}",
+        (f"⚠️ Feed delayed up to {FEED_LAG[_canon(res['market'])] // 60} min (free futures quotes): check the LIVE price and the zone in MT5 before entering."
+         if FEED_LAG.get(_canon(res["market"])) else ""),
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
         f"Cancelled if: a full M15 candle closes beyond {_n(ee, digits)}, or a module turns against it.",
         _flags_line(res), _quant_line(res),
