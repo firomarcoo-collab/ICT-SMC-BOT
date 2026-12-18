@@ -491,6 +491,67 @@ class MainActivity : Activity() {
         return c
     }
 
+    // One card per trade opportunity: the alerts of the same idea (state flip, stage 3, retest, zone entry, IFVG retest) are grouped under one key and
+    // move WATCH -> AWAITING_CONFIRMATION; only the unified engine's CONFIRMED BUY / SELL makes it CONFIRMED ENTRY. INVALIDATED ones leave the entries.
+    private fun renderOpportunities() {
+        val arr = snapshot()?.optJSONArray("opps_rows")
+        if (arr == null || arr.length() == 0) {
+            signalsBox.addView(tv("لا توجد فرص قيد المتابعة الآن. تظهر هنا كل فكرة (انقلاب حالة، مرحلة 3، إعادة اختبار) من أول تنبيه حتى التأكيد أو الإبطال.", 13f, MUTED).apply { setPadding(dp(4), dp(16), dp(4), 0) })
+            return
+        }
+        val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val st = o.optString("status")
+            val buy = o.optString("side") == "buy"
+            val (label, color) = when (st) {
+                "CONFIRMED_ENTRY" -> "دخول مؤكد ✔" to GREEN
+                "AWAITING_CONFIRMATION" -> "بانتظار التأكيد" to GOLD
+                "WATCH" -> "مراقبة" to MUTED
+                "INVALIDATED" -> "أُبطلت ✖" to RED
+                else -> "انتهت" to MUTED
+            }
+            val c = card(color)
+            c.addView(tv("${o.optString("market")}  ${if (buy) "شراء BUY" else "بيع SELL"}", 15f, TEXT, true))
+            c.addView(tv(label, 14f, color, true).apply { setPadding(0, dp(4), 0, dp(4)) })
+            val meta = ArrayList<String>()
+            meta.add("${o.optString("tf", "M15")}")
+            if (o.optString("session").isNotEmpty() && o.optString("session") != "null") meta.add(o.optString("session"))
+            val h1 = o.optString("h1")
+            if (h1.isNotEmpty() && h1 != "null") meta.add("H1: " + (if (h1 == "up") "صاعد" else if (h1 == "down") "هابط" else h1))
+            c.addView(tv(meta.joinToString("  |  "), 12f, MUTED))
+            val inv = if (!o.isNull("invalidation")) o.optDouble("invalidation") else if (!o.isNull("anchor")) o.optDouble("anchor") else Double.NaN
+            if (!inv.isNaN()) c.addView(tv("مستوى الإبطال (Invalidation): " + String.format(Locale.US, "%." + o.optInt("digits", 2) + "f", inv), 12f, RED).apply { setPadding(0, dp(4), 0, 0) })
+            if (st == "CONFIRMED_ENTRY") {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                if (!o.isNull("entry")) row.addView(priceCell("Entry", o.optDouble("entry"), TEXT))
+                if (!o.isNull("sl")) row.addView(priceCell("SL", o.optDouble("sl"), RED))
+                c.addView(row)
+                val tg = o.optJSONArray("targets")
+                if (tg != null && tg.length() > 0) {
+                    val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    for (k in 0 until Math.min(3, tg.length())) row2.addView(priceCell("TP${k + 1}", tg.optDouble(k), GREEN))
+                    c.addView(row2)
+                }
+            }
+            if (st == "INVALIDATED" && o.optString("why").isNotEmpty() && o.optString("why") != "null") c.addView(tv(o.optString("why"), 11f, MUTED))
+            val hist = o.optJSONArray("history")
+            if (hist != null && hist.length() > 0) {
+                val names = (0 until hist.length()).joinToString(" ← ") { hist.getJSONArray(it).optString(0) }
+                c.addView(tv("تسلسل التنبيهات: $names", 10f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
+            }
+            c.addView(tv("آخر تحديث " + fmt.format(Date(o.optLong("ts") * 1000)), 10f, MUTED))
+            if (st != "INVALIDATED" && st != "EXPIRED") c.addView(tv("فتح الشارت ◂", 13f, GREEN, true).apply {
+                background = shape(FIELD, 12, GREEN)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
+                setOnClickListener { chartMarket = o.optString("market"); show(2); renderChart(snapshot()) }
+            })
+            signalsBox.addView(c)
+        }
+        signalsBox.addView(tv("«دخول مؤكد» يصدر فقط من المحرك الموحد (إعادة اختبار + شمعة تأكيد + عدم كسر الإبطال + مساحة للهدف). غير ذلك مراقبة فقط.", 11f, MUTED).apply { setPadding(dp(4), dp(8), dp(4), 0) })
+    }
+
     private fun renderTrades(closed: Boolean) {
         val tr = snapshot()?.optJSONObject("trades")
         val arr = tr?.optJSONArray(if (closed) "closed" else "open")
@@ -520,7 +581,7 @@ class MainActivity : Activity() {
     private fun renderSignals() {
         signalsBox.removeAllViews()
         tradesChips.removeAllViews()
-        for ((key, name) in listOf("alerts" to "التنبيهات", "open" to "مفتوحة", "closed" to "مغلقة")) {
+        for ((key, name) in listOf("opps" to "الفرص", "alerts" to "التنبيهات", "open" to "مفتوحة", "closed" to "مغلقة")) {
             val on = tradesTab == key
             tradesChips.addView(tv(name, 13f, if (on) ONACC else TEXT, true).apply {
                 background = shape(if (on) GREEN else CARD, 16, LINE)
@@ -528,6 +589,10 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) }
                 setOnClickListener { tradesTab = key; renderSignals() }
             })
+        }
+        if (tradesTab == "opps") {
+            renderOpportunities()
+            return
         }
         if (tradesTab != "alerts") {
             renderTrades(tradesTab == "closed")

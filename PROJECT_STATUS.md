@@ -288,3 +288,6 @@ Only one real gap existed (IFVG stop 0.5 vs project 0.25 ATR): unified. Pulse / 
 
 ## 18 Dec - feed lag allowance for Yahoo futures (851 tests pass)
 Cause of "no US100 / US30 signals": 10-minute Yahoo futures delay vs strict freshness gates. Fixed with feed_lag_sec + a visible warning in the alert. Not measured live: wait for the first US session and check validation_report.
+
+## 18 Dec - opportunity lifecycle (860 tests pass)
+opportunities.py + hooks in ict_alerts (alert_classes loop, IFVG loop, unified confirm, check_active sync) + "الفرص" tab in MainActivity. Not tested on a phone.

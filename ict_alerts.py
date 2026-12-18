@@ -666,6 +666,7 @@ def track_setups(market, name, data, now_ts, cfg, calendar, lang, store=None, re
         rejections.log(market, state.setups[sid]["side"], "SUPPRESSED", [text], now_ts)
     for cls, sid, text in alert_classes.process(state, market, kept, last_close, now_ts, lang):
         extra += "\n" + text
+        _opportunity(state, market, cls, sid, h1_trend(data, now_ts), now_ts, digits)
         alert_classes.deliver(cls, text)
     for kind, sid, text in reversal_machine.update(state, market, kept, now_ts, "en"):   # stage lines are screen-only: English
         extra += "\n" + text
@@ -682,6 +683,7 @@ def track_setups(market, name, data, now_ts, cfg, calendar, lang, store=None, re
                 if cls == "DROP":
                     rejections.log(market, state.setups[sid]["side"] if sid in state.setups else None, "IFVG", [text], now_ts)
                     continue
+                _opportunity(state, market, cls, sid, h1_trend(data, now_ts), now_ts, digits)
                 if cls == "IFVG_SIGNAL" and signals is not None:            # a real signal: the caller notifies and tracks it
                     plan = state.setups[sid]["plan"]
                     signals.append({"text": text, "setup": plan, "market": market, "decision_id": sid, "bar_time": plan["bar_time"],
@@ -1157,6 +1159,35 @@ def save_for_review(text, path=None):
         except Exception:
             log.exception("termux-clipboard-set failed")
     return pack
+
+
+def _opportunity(state, market, cls, sid, h1, now_ts, digits=2):
+    """Feeds one alert into its opportunity lifecycle (opportunities.py: one idea = one row, WATCH -> AWAITING_CONFIRMATION; only the unified engine
+    confirms). Never raises and never changes the alert itself."""
+    try:
+        import opportunities
+        rec = (state.setups.get(sid) if sid else None) or {}
+        side = rec.get("side")
+        if not side:
+            return
+        z = rec.get("zone") or None
+        zone = {"low": z.get("low"), "high": z.get("high"), "kind": z.get("kind")} if z else None
+        opportunities.observe(market, side, cls, rec.get("extreme"), zone, now_ts, h1, "M15", digits)
+    except Exception:                                              # noqa: BLE001
+        pass
+
+
+def _opportunity_confirmed(mkt, uni, digits, now_ts):
+    """The unified engine issued CONFIRMED BUY / SELL: its opportunity becomes CONFIRMED_ENTRY with entry, stop, targets, H1 state and invalidation."""
+    try:
+        import opportunities
+        a = unified_engine._load().get("active", {}).get(uni.get("id")) or {}
+        s = uni.get("setup") or {}
+        opportunities.confirm(mkt, uni["side"], uni.get("id"), a.get("entry"), a.get("sl"),
+                              a.get("ladder") or [x for x in (a.get("tp1"), a.get("tp2")) if x],
+                              a.get("invalidation") or a.get("early_exit"), (s.get("trends") or {}).get("h1"), now_ts, digits, a.get("grade"))
+    except Exception as e:                                         # noqa: BLE001
+        log.info("opportunity confirm skipped for %s: %s", mkt, e)
 
 
 def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=None):
@@ -1678,6 +1709,8 @@ def run():
                             last15 = dict(c15[-1], close=c15[-1]["close"] + offsets.get(name, 0.0)) if c15 else None
                             for st_, txt_ in unified_engine.check_active(mkt, last15, now_ts):
                                 notify(txt_, alert=(st_ in ("CANCELLED", "WARNING", "INVALIDATED")))
+                            import opportunities
+                            opportunities.sync_unified(mkt, now_ts)      # a cancelled / expired confirmation leaves the confirmed entries
                         except Exception as e:                       # noqa: BLE001
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         unified_engine.FEED_LAG[mkt] = feed_lag_sec(name)
@@ -1696,6 +1729,7 @@ def run():
                         elif uni:                                    # ONE unified confirmation per main signal (tone, notification, Telegram)
                             hour_signals += 1
                             print(f"[{stamp} unified] {mkt}: {uni['text'].splitlines()[0]}", flush=True)
+                            _opportunity_confirmed(mkt, uni, INSTRUMENTS[name].get("digits", 2), now_ts)   # the idea becomes CONFIRMED ENTRY (only path)
                             notify(uni["text"], entry=True, side=uni["side"], decision_id=uni.get("decision_id"), tg_text=uni["text"])
                             save_for_review(uni["text"])
                             if track and uni.get("setup") and os.environ.get("MAIN_ALERT", "1") != "1":     # else it was tracked when the main alert fired
