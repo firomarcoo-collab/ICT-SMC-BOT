@@ -173,7 +173,24 @@ class MainActivity : Activity() {
         root.addView(nav)
         setContentView(root)
         show(0)
+        openFromIntent(intent)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    /** A tap on a CONFIRMED notification opens the Trades page on «مفتوحة» (the trade the bot now follows). */
+    private fun openFromIntent(it: Intent?) {
+        if (it?.getStringExtra("open_tab") == "open") {
+            tradesTab = "open"
+            show(1)
+            renderSignals()
+            it.removeExtra("open_tab")
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFromIntent(intent)
     }
 
     private fun show(i: Int) {

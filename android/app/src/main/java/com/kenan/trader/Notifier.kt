@@ -28,7 +28,8 @@ class Notifier(private val ctx: Context, private val speak: (String) -> Unit) {
             val content = o.optString("content")
             val key = o.optString("id", title)
             val open = PendingIntent.getActivity(
-                ctx, 0, Intent(ctx, MainActivity::class.java),
+                ctx, if (confirmed) 1 else 0,
+                Intent(ctx, MainActivity::class.java).apply { if (confirmed) putExtra("open_tab", "open") },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val b = Notification.Builder(ctx, channel)
