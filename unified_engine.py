@@ -27,7 +27,7 @@ MAIN_TTL = 6 * 3600
 VALID_MIN_DEFAULT = 90                                            # minutes a confirmed signal stays valid for NEW entries
 TF_SEC = {"smc": 900, "scalper": 300, "pulse": 300, "main": 900}   # candle length behind each vote (all must be CLOSED)
 PULSE_FRESH = 1800                                               # a Pulse older than 30 min earns no 'fresh' check
-MIN_SCORE = 80                                                     # SIGNAL threshold (back to 80 on the user's decision of 3 Dec; was 85); UNIFIED_MIN overrides
+MIN_SCORE = 75                                                     # SIGNAL threshold: 75 on the user's decision of 19 Dec (80 before, 85 earlier); UNIFIED_MIN overrides
 SETUP_MIN = 70                                                     # 70 .. below the threshold = SETUP: watch only, nothing is sent
 COOLDOWN_MIN = 60                                                  # minutes a market rests after INVALIDATED / LOSS / TP_HIT
 

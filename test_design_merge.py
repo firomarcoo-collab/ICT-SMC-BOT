@@ -6,8 +6,8 @@ from test_unified_engine import NOW, vote_all, main
 from test_shadow_score import MAIN, PULSE
 
 
-def test_threshold_is_80_and_can_be_overridden(monkeypatch):
-    assert ue.min_score() == 80
+def test_threshold_is_75_and_can_be_overridden(monkeypatch):
+    assert ue.min_score() == 75
     monkeypatch.setenv("UNIFIED_MIN", "85")
     assert ue.min_score() == 85
 

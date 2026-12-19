@@ -65,8 +65,8 @@ def test_net_reward_to_risk_after_spread_is_required():
     assert "net reward/risk" in ue.decide("XAUUSD", NOW)["reasons"][0]
 
 
-def test_live_threshold_is_80():
-    assert ue.min_score() == 80
+def test_live_threshold_is_75():
+    assert ue.min_score() == 75
 
 
 def test_selective_requires_a_liquidity_sweep_for_every_entry(monkeypatch):

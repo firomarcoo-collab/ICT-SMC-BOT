@@ -847,8 +847,10 @@ Inspection of `kenan-trader-analyst` (one SKILL.md) against the engine: 4/4 view
 - A BUY/SELL against the H1 trend can now be CONFIRMED, but only with: score >= 85 (90 if H4 is against it too), M15 structure and Fibonacci leg already
   in the trade direction, all six mandatory conditions, a London / New York kill zone, room to the next liquidity >= 1.5x the stop, the Asian range swept on
   the right side (AMD) and the retest in the right premium / discount half (`strategy_skills.py`). The alert carries
-  "COUNTER-H1 TRADE ... use HALF the usual risk" and the app shows "عكس H1". Aligned signals keep score >= 80. `COUNTER_TREND_CONFIRM=0` switches the path off,
+  "COUNTER-H1 TRADE ... use HALF the usual risk" and the app shows "عكس H1". Aligned signals now need score >= 75 (changed from 80 on 19 Dec; `UNIFIED_MIN` overrides; SETUP is 65-74). `COUNTER_TREND_CONFIRM=0` switches the path off,
   `COUNTER_TREND_CONFIRM_SCORE` changes the 85.
 - `markets.canonical` strips broker suffixes (XAUUSD.m, XAUUSDm, EURUSD.pro, NAS100#): one pair, one key.
 - `opportunities.py` (the correlator): after SETUP INVALIDATED the same idea (pair + side + anchor) cannot be re-armed or CONFIRMED for 6 h (the unified
   engine holds that alert back); each pair has its own TTL (`OPP_TTL_H_<PAIR>`). App label: AWAITING_CONFIRMATION = ARMED.
+
+**Threshold change (19 Dec):** the CONFIRMED minimum is now **75** (was 80) in `unified_engine.MIN_SCORE` and the matrix grade (`protocol_grading.CONFIRM_MIN`); SETUP (watch only) is 65-74. Older README lines that say 80 describe the previous value. All hard gates are unchanged. A lower threshold means more signals, not better ones: compare results before trusting it.

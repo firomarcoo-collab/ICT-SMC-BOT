@@ -19,6 +19,8 @@ DEAD_LOW, DEAD_HIGH = 0.45, 0.55                                  # equilibrium 
 LADDER = ((2.0, 0.50), (3.5, 0.30), (5.0, 0.20))                 # (R multiple, share of the position): TP1 1:2, TP2 1:3.5, TP3 1:5
 
 
+CONFIRM_MIN = 75                                                    # CONFIRMED grade of the matrices (same threshold as unified_engine.MIN_SCORE)
+
 def enforce():
     return os.environ.get("PROTOCOL_ENFORCE", "0") == "1"
 
@@ -259,7 +261,7 @@ def matrix_score(m, now_ts):
     """The decision matrix, 0-100 (15 Dec): HTF H4/H1 direction 25, kill zone (Amman) 15, liquidity sweep 20, structural confirmation MSS + FVG/OB 20,
     momentum / volume 10 (VWAP side 5 + RVOL >= 1.5 for 5, or ADX trend strength for the 5 when the feed has no volume), clear path 10.
     `m` is the main-chain signal (stored layout). Missing data earns nothing, except the path (the chain already vetoes structural conflicts before scoring).
-    >= 80 CONFIRMED, 65-79 SETUP (watch only), below 65 ignored."""
+    >= 75 CONFIRMED, 65-74 SETUP (watch only), below 65 ignored."""
     s = m.get("setup") or {}
     c = m.get("checks") or s.get("checks") or {}
     tr = m.get("trends") or s.get("trends") or {}
@@ -276,7 +278,7 @@ def matrix_score(m, now_ts):
     parts = {"htf": htf, "kill_zone": 15 if zone else 0, "sweep": 20 if c.get("liquidity") else 0, "structure": structure,
              "momentum": (5 if vw else 0) + vol5, "clear_path": 10 if c.get("sr") is not False else 0}
     total = sum(parts.values())
-    return {"total": total, "parts": parts, "grade": "CONFIRMED" if total >= 80 else "SETUP" if total >= 65 else "IGNORE"}
+    return {"total": total, "parts": parts, "grade": "CONFIRMED" if total >= CONFIRM_MIN else "SETUP" if total >= 65 else "IGNORE"}
 
 
 def matrix_quant(m, now_ts):
@@ -287,7 +289,7 @@ def matrix_quant(m, now_ts):
       extra: ADX > 25 or RSI divergence or TTM squeeze fired or Kalman supports  = 15
       clear H1 path (room to the next H1 swing >= 1.5 x SL)                     = 10
     Vetoes (total capped at 64 = IGNORE): BUY above +2 sigma / SELL below -2 sigma of the session VWAP; ADX < 20 (range) for anything but a reversal after a sweep.
-    < 65 ignored, 65-79 SETUP (watch only), >= 80 CONFIRMED. Missing data earns nothing."""
+    < 65 ignored, 65-74 SETUP (watch only), >= 75 CONFIRMED. Missing data earns nothing."""
     s = m.get("setup") or {}
     c = m.get("checks") or s.get("checks") or {}
     tr = m.get("trends") or s.get("trends") or {}
@@ -317,7 +319,7 @@ def matrix_quant(m, now_ts):
         notes.append("ADX < 20 (range): breakout setups are off, only a reversal after a liquidity sweep is allowed")
     if notes:
         total = min(total, 64)
-    return {"total": total, "parts": parts, "notes": notes, "grade": "CONFIRMED" if total >= 80 else "SETUP" if total >= 65 else "IGNORE"}
+    return {"total": total, "parts": parts, "notes": notes, "grade": "CONFIRMED" if total >= CONFIRM_MIN else "SETUP" if total >= 65 else "IGNORE"}
 
 
 def skill_confluence(primary, in_zone):
