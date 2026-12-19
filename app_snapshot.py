@@ -96,6 +96,8 @@ def trade_rows(state, now_ts):
         row = {"id": sid, "market": a.get("market"), "side": a.get("side"), "entry": a.get("entry"), "sl": a.get("sl"), "tp1": a.get("tp1"), "tp2": a.get("tp2"),
                "ts": a.get("ts"), "expires": a.get("expires"), "state": st, "grade": a.get("grade"), "agree": a.get("agree"), "ladder": a.get("ladder"), "why_ar": a.get("why_ar"),
                "risk_pct": a.get("risk_pct"), "lot": a.get("lot"), "skill": a.get("skill"),
+               "score": a.get("score"), "counter_trend": a.get("counter_trend"), "ai_verdict": a.get("ai_verdict") or "N/A",
+               "ai_score": a.get("ai_score"), "ai_summary": a.get("ai_summary"), "ai_risk_note": a.get("ai_risk_note"),
                "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None, "text": a.get("text")}
         lt = a.get("lt") or {}
         row["ladder_state"], row["ladder_r"], row["ladder_hits"] = lt.get("state"), lt.get("r"), lt.get("hits")

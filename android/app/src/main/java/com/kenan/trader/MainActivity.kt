@@ -86,6 +86,7 @@ class MainActivity : Activity() {
     private var chartMarket: String? = null
     private lateinit var protoCard: LinearLayout
     private lateinit var verdictCard: LinearLayout
+    private var highOnly = false                              // trades list filter: high confluence only (80+/100 and R:R >= 1:2)
     private var tradesTab: String = "alerts"               // alerts | open | closed
     private lateinit var tradesChips: LinearLayout
 
@@ -429,6 +430,32 @@ class MainActivity : Activity() {
     }
 
     /** One trade card: BUY / SELL badge, grade, live status, tap-to-copy Entry / SL / TP1 / TP2 / TP3, the Arabic reasons, and the full analysis. */
+    /** High confluence = score 80+/100 and a real R:R of at least 1:2 (read from the card's own numbers; nothing invented). */
+    private fun isHigh(o: JSONObject): Boolean {
+        val sc = if (o.isNull("score")) Double.NaN else o.optDouble("score")
+        val e = o.optDouble("entry", Double.NaN); val sl = o.optDouble("sl", Double.NaN); val tp = o.optDouble("tp2", Double.NaN)
+        val risk = Math.abs(e - sl)
+        if (sc.isNaN() || e.isNaN() || sl.isNaN() || tp.isNaN() || risk == 0.0) return false
+        return sc >= 80.0 && Math.abs(tp - e) / risk >= 2.0
+    }
+
+    /** Automatic assessment (rule-based, from the bot; no key, no network). A missing field shows «AI: N/A» and never breaks the card. */
+    private fun addAiBlock(c: LinearLayout, o: JSONObject) {
+        val v = o.optString("ai_verdict", "N/A").ifEmpty { "N/A" }
+        val (txt, col) = when (v) {
+            "APPROVE" -> "تقييم آلي: موافقة ✔" to GREEN
+            "CAUTION" -> "تقييم آلي: حذر ⚠" to GOLD
+            "REJECT" -> "تقييم آلي: مرفوض ✖" to RED
+            else -> "AI: N/A" to MUTED
+        }
+        val sc = if (o.isNull("ai_score")) "" else "  ${o.optInt("ai_score")}/100"
+        c.addView(tv(txt + sc, 12f, col, true).apply { setPadding(0, dp(4), 0, 0) })
+        val sm = o.optString("ai_summary")
+        if (v != "N/A" && sm.isNotEmpty() && sm != "null") c.addView(tv(sm, 11f, MUTED))
+        val rn = o.optString("ai_risk_note")
+        if (rn.isNotEmpty() && rn != "null") c.addView(tv("⚠ $rn", 11f, GOLD))
+    }
+
     private fun tradeCard(o: JSONObject, closed: Boolean): View {
         val buy = o.optString("side") == "buy"
         val st = o.optString("state")
@@ -438,7 +465,9 @@ class MainActivity : Activity() {
         head.addView(tv(o.optString("market"), 17f, TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
         val g = o.optString("grade")
         if (g == "REJECT") head.addView(badge("مراقبة: كان سيُرفض", LINE, TEXT)) else if (g.isNotEmpty() && g != "null") head.addView(badge("Grade $g", GOLD, ONACC))
+        if (isHigh(o)) head.addView(badge("★ توافق عالٍ", GREEN, ONACC))
         c.addView(head)
+        addAiBlock(c, o)
         val label = when (st) {
             "CONFIRMED" -> if (o.optBoolean("valid")) "مؤكدة وصالحة للدخول (أمر سوق بيدك)" else "مؤكدة، انتهت مهلة الدخول (تابع إدارتها فقط)"
             "WARNING" -> "تحذير: التأكيد ضعف، أدِرها بنفسك"
@@ -580,7 +609,17 @@ class MainActivity : Activity() {
         if (arr == null || arr.length() == 0) {
             signalsBox.addView(tv(if (closed) "لا توجد صفقات مغلقة بعد." else "لا توجد صفقات مفتوحة الآن.", 14f, MUTED).apply { setPadding(dp(4), dp(16), dp(4), 0) })
         } else {
-            for (i in 0 until arr.length()) signalsBox.addView(tradeCard(arr.getJSONObject(i), closed))
+            signalsBox.addView(tv(if (highOnly) "☑ عرض التوافق العالي فقط (80+ و R:R ≥ 1:2)" else "☐ عرض التوافق العالي فقط (80+ و R:R ≥ 1:2)", 12f, GREEN, true).apply {
+                setPadding(dp(4), dp(4), dp(4), dp(8))
+                setOnClickListener { highOnly = !highOnly; renderSignals() }
+            })
+            var shown = 0
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (highOnly && !isHigh(o)) continue
+                signalsBox.addView(tradeCard(o, closed)); shown++
+            }
+            if (shown == 0) signalsBox.addView(tv("لا توجد صفقات بتوافق عالٍ الآن.", 13f, MUTED).apply { setPadding(dp(4), dp(8), dp(4), 0) })
         }
         if (!closed) {
             signalsBox.addView(tv("«مفتوحة» تعني إشارة مؤكدة يتابعها البوت. البوت لا يعرف إن دخلتها فعلًا، فتأكد من صفقاتك في MT5.", 11f, MUTED).apply { setPadding(dp(4), dp(8), dp(4), 0) })

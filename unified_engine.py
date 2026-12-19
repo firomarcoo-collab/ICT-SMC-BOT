@@ -1038,7 +1038,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
                                           "invalidation": m.get("invalidation"), "entry": m["entry"], "tp1": m.get("tp1"), "tp2": m["tp2"],
                                           "grade": proto_grade, "agree": _agree_short(res, now_ts), "score": res["score"],
-                                          "counter_trend": bool(res.get("counter_trend")), **proto_extra}
+                                          "counter_trend": bool(res.get("counter_trend")), **_ai(res, now_ts), **proto_extra}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else "") + proto_text, "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
                 d["active"][res["id"]]["text"] = alert["text"][:6000]         # the app shows the full analysis of each trade
@@ -1064,6 +1064,15 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         return alert
     except Exception:                                              # noqa: BLE001  (never stops the bot)
         return None
+
+
+def _ai(res, now_ts):
+    """ai_* fields of the app card (automatic rule-based assessment, ai_review.py). N/A on any problem; never blocks anything."""
+    try:
+        import ai_review
+        return ai_review.for_signal(res, now_ts, FEED_LAG.get(_canon(res["market"]), 0))
+    except Exception:                                              # noqa: BLE001
+        return {"ai_verdict": "N/A", "ai_score": None, "ai_summary": "AI: N/A", "ai_risk_note": ""}
 
 
 def _dead_cycle(res, now_ts):

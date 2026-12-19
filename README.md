@@ -854,3 +854,9 @@ Inspection of `kenan-trader-analyst` (one SKILL.md) against the engine: 4/4 view
   engine holds that alert back); each pair has its own TTL (`OPP_TTL_H_<PAIR>`). App label: AWAITING_CONFIRMATION = ARMED.
 
 **Threshold change (19 Dec):** the CONFIRMED minimum is now **75** (was 80) in `unified_engine.MIN_SCORE` and the matrix grade (`protocol_grading.CONFIRM_MIN`); SETUP (watch only) is 65-74. Older README lines that say 80 describe the previous value. All hard gates are unchanged. A lower threshold means more signals, not better ones: compare results before trusting it.
+
+## Automatic assessment on the app cards (`ai_review.py`)
+Each CONFIRMED trade card shows `ai_verdict` (APPROVE / CAUTION / REJECT / N/A), `ai_score`, `ai_summary` (Arabic) and `ai_risk_note`, plus a "★ توافق عالٍ"
+badge (score 80+ and real R:R >= 1:2) and a filter "عرض التوافق العالي فقط" on the open / closed lists. It is a transparent rule set over the bot's own
+measurements (labelled «تقييم آلي»), NOT a language model: no API key, no network, no cost, nothing stored in the code or the APK. Missing facts show "AI: N/A"
+and never break the card or the alert tone. Alerts only; it cannot open, change or block a trade. A Claude-API version is not built (needs a paid key).
