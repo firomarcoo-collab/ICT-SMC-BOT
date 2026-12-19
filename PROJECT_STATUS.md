@@ -291,3 +291,7 @@ Cause of "no US100 / US30 signals": 10-minute Yahoo futures delay vs strict fres
 
 ## 18 Dec - opportunity lifecycle (860 tests pass)
 opportunities.py + hooks in ict_alerts (alert_classes loop, IFVG loop, unified confirm, check_active sync) + "الفرص" tab in MainActivity. Not tested on a phone.
+
+## Counter-H1 path + lifecycle hardening
+Added `strategy_skills.py`, counter-H1 CONFIRMED in `unified_engine._decide`, dead-cycle gate, broker-suffix normalisation, app tags (مع/عكس H1, score, ARMED).
+Not tested on live data or a phone; no performance claim. Full suite 872 tests.

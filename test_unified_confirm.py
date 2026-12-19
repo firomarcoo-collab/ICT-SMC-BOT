@@ -93,10 +93,14 @@ def test_12_old_invalidated_setup_cannot_re_enter():
     assert ue.run_market("XAUUSD", NOW + 120) is None
 
 
-def test_h4_h1_conflict_waits_and_countertrend_is_rejected():
+def test_h4_h1_conflict_waits_and_countertrend_is_rejected(monkeypatch):
     r = go(dict(BUY, trends={"h4": "down", "h1": "up", "m15": "up", "fib_leg": "up"}))
     assert r["decision"] == "WAIT" and "disagree" in r["reasons"][0]
-    r = go(dict(BUY, trends={"h4": "range", "h1": "down", "m15": "up", "fib_leg": "up"}))
+    ct = dict(BUY, trends={"h4": "range", "h1": "down", "m15": "up", "fib_leg": "up"})
+    r = go(ct)                                                     # counter-H1 path on, but no room / kill-zone proof: still WAIT
+    assert r["decision"] == "WAIT" and "counter-H1 idea not ready" in " ".join(r["reasons"])
+    monkeypatch.setenv("COUNTER_TREND_CONFIRM", "0")               # path switched off: the old rule
+    r = go(ct)
     assert r["decision"] == "WAIT" and "countertrend" in r["reasons"][0]
 
 

@@ -403,6 +403,27 @@ def structural_conflicts(main):
     return out
 
 
+def counter_h1(main, conflicts):
+    """A trade against the H1 trend may be CONFIRMED (stricter: score 85+, kill zone, room, AMD side, retest half; COUNTER_TREND_CONFIRM=0 switches it off).
+    Only the H1 / H4 direction lines can be waived. An M15 structure against the trade or a Fibonacci-leg conflict still stops it: the reversal must
+    already show on M15. Returns {'h1', 'h4', 'h4_opposes'} or None when the conflicts are not only about H1."""
+    try:
+        import strategy_skills
+        if not strategy_skills.enabled():
+            return None
+        side = main["side"]
+        want = "up" if side in ("buy", "long") else "down"
+        opp = "down" if want == "up" else "up"
+        tr = main.get("trends") or {}
+        if tr.get("h1") != opp:
+            return None
+        if any(not (c.startswith("countertrend:") or c.startswith("H4 (")) for c in conflicts):
+            return None
+        return {"h1": tr.get("h1"), "h4": tr.get("h4"), "h4_opposes": tr.get("h4") == opp}
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
 def h1_gate():
     """A module vote against the H1 trend is not a confirmation (HTF_MODULE_GATE=0 switches the gate off)."""
     return os.environ.get("HTF_MODULE_GATE", "1") != "0"
@@ -484,12 +505,20 @@ def _decide(market, now_ts=None, d=None):
         out["reasons"].append(bad_rr)
         return out
     conflicts = structural_conflicts(main)
-    if conflicts:                                                  # never compensated by points or a waiver
+    ct = counter_h1(main, conflicts) if conflicts else None
+    if conflicts and not ct:                                       # never compensated by points or a waiver
         out["reasons"] += conflicts
         out["conflict"] = True
         return out
+    if ct:                                                         # counter-H1: allowed only with the stricter checks below
+        out["counter_trend"] = ct
+        import strategy_skills
+        late = strategy_skills.counter_trend_problems(main, now_ts, ct["h4_opposes"])
+        if late:
+            out["reasons"].append("counter-H1 idea not ready: " + "; ".join(late))
+            return out                                             # silent WAIT, exactly like before this path existed
     stop = False
-    against = h1_against(live, side)
+    against = set() if ct else h1_against(live, side)
     for key, title in LEVELS:
         ok = key in live and key not in against
         out["levels"][key] = "CONFIRMED" if ok else "WAIT"
@@ -525,6 +554,12 @@ def _decide(market, now_ts=None, d=None):
             out["reasons"].append("quant matrix veto: " + "; ".join(mx["notes"]))
         score = float(mx["total"])
     out["score"] = round(score, 1)
+    if ct:
+        import strategy_skills
+        need = strategy_skills.counter_trend_need(ct["h4_opposes"])
+        if score < need:
+            out["reasons"].append(f"counter-H1 needs a score of {need:.0f}/100 (this one is {score:.0f}): WAIT, watch only")
+            return out
     out["adaptive"] = _adaptive_view(market, main, live, pulse_v, side, now_ts, out)
     out["fib"] = "not required"
     if fib_required():
@@ -630,6 +665,16 @@ def _flags_line(res):
         return "Extra quality checks: unavailable"
 
 
+def _counter_line(res):
+    """Clear warning on a counter-H1 CONFIRMED signal (empty line otherwise: the alert layout does not change for aligned signals)."""
+    ct = res.get("counter_trend")
+    if not ct:
+        return ""
+    return (f"⚠️ COUNTER-H1 TRADE: H1 is {ct.get('h1')}, this {str(res['side']).upper()} goes against it"
+            f"{' and against H4 as well' if ct.get('h4_opposes') else ''} | reduced risk: use HALF the usual risk | "
+            f"عكس H1 - مخاطرة مخفّفة (نصف المخاطرة المعتادة)")
+
+
 def format_alert(res, digits=2, now_ts=None):
     m, votes = res["main"], res["votes"]
     zs = [m["entry"]] + [v["entry"] for v in votes.values()]
@@ -669,6 +714,7 @@ def format_alert(res, digits=2, now_ts=None):
         _agreement_line(res, now_ts),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
         f"Signal time: {_utc(now_ts)}",
+        _counter_line(res),
         (f"⚠️ Feed delayed up to {FEED_LAG[_canon(res['market'])] // 60} min (free futures quotes): check the LIVE price and the zone in MT5 before entering."
          if FEED_LAG.get(_canon(res["market"])) else ""),
         f"Valid until: {until} ({valid_minutes():.0f} min). After that do not enter.",
@@ -961,6 +1007,9 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 why = _corr_block(d, market, res["side"], now_ts)
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [why]
+            elif (dead := _dead_cycle(res, now_ts)):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [dead]
             elif gate is not None and not _gate_ok(gate, res, d, market):
                 pass                                                 # the analysis engine said no: WAIT, and it is re-checked next scan
             elif (why := _protocol_block(d, market, res, now_ts)):
@@ -988,7 +1037,8 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "expires": int(now_ts + valid_minutes() * 60), "early_exit": m.get("early_exit"),
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
                                           "invalidation": m.get("invalidation"), "entry": m["entry"], "tp1": m.get("tp1"), "tp2": m["tp2"],
-                                          "grade": proto_grade, "agree": _agree_short(res, now_ts), **proto_extra}
+                                          "grade": proto_grade, "agree": _agree_short(res, now_ts), "score": res["score"],
+                                          "counter_trend": bool(res.get("counter_trend")), **proto_extra}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else "") + proto_text, "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
                 d["active"][res["id"]]["text"] = alert["text"][:6000]         # the app shows the full analysis of each trade
@@ -1014,6 +1064,20 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         return alert
     except Exception:                                              # noqa: BLE001  (never stops the bot)
         return None
+
+
+def _dead_cycle(res, now_ts):
+    """An idea that was closed as INVALIDATED (SETUP INVALIDATED or a cancelled signal) can never be promoted to CONFIRMED in the same cycle
+    (opportunities.py keeps the closed rows). Returns the reason text or ''. Never raises."""
+    try:
+        import opportunities
+        m = res["main"]
+        inv = m.get("invalidation")
+        inv = inv.get("level") if isinstance(inv, dict) else inv
+        anchor = inv if inv is not None else m.get("sl")
+        return "this idea was invalidated earlier in the same cycle: a new setup is needed" if opportunities.is_dead(res["market"], res["side"], anchor, now_ts) else ""
+    except Exception:                                              # noqa: BLE001
+        return ""
 
 
 def _protocol_report(market, res, now_ts):

@@ -74,8 +74,23 @@ def pip_size(name):
     return 0.01 if c.endswith("JPY") else 0.0001
 
 
+BROKER_SUFFIXES = (".M", ".PRO", ".RAW", ".ECN", ".C", ".A", ".R", ".I", ".STD", "#", "_M", "-M")
+
+
+def strip_broker_suffix(name):
+    """XAUUSD.m / EURUSD.pro / XAUUSDm / NAS100# -> the plain symbol. A bare trailing M or C is removed only when what is left is a known market,
+    so an unknown symbol is never cut by mistake."""
+    n = name.strip().upper()
+    for s in BROKER_SUFFIXES:
+        if n.endswith(s) and len(n) > len(s):
+            return n[: -len(s)]
+    if len(n) > 4 and n[-1] in ("M", "C") and (n[:-1] in DEFAULTS or n[:-1] in ALIASES):
+        return n[:-1]
+    return n
+
+
 def canonical(name):
-    name = name.strip().upper()
+    name = strip_broker_suffix(name)
     return ALIASES.get(name, name)
 
 

@@ -28,6 +28,17 @@ TTL_CONFIRMED = 4 * 3600        # a confirmed entry is shown for the signal's va
 KEEP = 24 * 3600                # final / expired rows stay visible for a day
 TOL = 0.004                     # two anchors within 0.4% of the price belong to the same idea
 MAX_ROWS = 40
+CYCLE = 6 * 3600                # after INVALIDATED the same idea (same pair, side, anchor) cannot be promoted again for this long
+LABEL = {"WATCH": "WATCH", "AWAITING_CONFIRMATION": "ARMED", "CONFIRMED_ENTRY": "CONFIRMED", "INVALIDATED": "INVALIDATED", "EXPIRED": "EXPIRED"}
+
+
+def ttl_watch(market):
+    """Own time-to-live per pair: OPP_TTL_H_<MARKET> (hours) > OPP_TTL_H > 6 h. Pairs never share a clock."""
+    try:
+        v = os.environ.get("OPP_TTL_H_" + str(market).upper()) or os.environ.get("OPP_TTL_H")
+        return float(v) * 3600 if v else TTL_WATCH
+    except ValueError:
+        return TTL_WATCH
 
 
 def _canon(market):
@@ -60,6 +71,24 @@ def _same_idea(it, market, side, anchor, price):
     return abs(a - b) <= TOL * max(abs(price or a), 1e-9)
 
 
+def is_dead(market, side, anchor, now=None):
+    """True when the same idea (pair + side + anchor within 0.4%) was closed as INVALIDATED less than CYCLE ago: it can neither be re-armed nor confirmed.
+    Another pair, the other side or a clearly different anchor is a new cycle. Never raises (False on any problem)."""
+    try:
+        now = int(now or time.time())
+        market, side = _canon(market), _side(side)
+        _, d = _snap()
+        for it in _items(d).values():
+            if it["market"] != market or it["side"] != side or it["status"] != "INVALIDATED" or now - it.get("ts", 0) > CYCLE:
+                continue
+            a = it.get("anchor")
+            if a is None or anchor is None or abs(a - anchor) <= TOL * max(abs(anchor), 1e-9):
+                return True
+        return False
+    except Exception:                                              # noqa: BLE001
+        return False
+
+
 def _find(items, market, side, anchor):
     price = anchor
     for k, it in sorted(items.items(), key=lambda kv: -kv[1].get("ts", 0)):
@@ -82,6 +111,8 @@ ORDER = {"CONFIRMED_ENTRY": 0, "AWAITING_CONFIRMATION": 1, "WATCH": 2, "INVALIDA
 
 def _store(mod, d):
     """Saves the snapshot with a ready-sorted list for the app (d['opps_rows']: confirmed entries first, newest first inside each state)."""
+    for it in _items(d).values():
+        it["label"] = LABEL.get(it["status"], it["status"])
     d["opps_rows"] = sorted(_items(d).values(), key=lambda it: (ORDER.get(it["status"], 9), -it.get("ts", 0)))
     mod._save(d)
 
@@ -92,7 +123,7 @@ def _prune(items, now):
         st = it["status"]
         if st == "CONFIRMED_ENTRY" and now - it.get("confirmed_ts", it["ts"]) > TTL_CONFIRMED:
             it["status"], it["ts"] = "EXPIRED", int(now)
-        elif st in ("WATCH", "AWAITING_CONFIRMATION") and age > TTL_WATCH:
+        elif st in ("WATCH", "AWAITING_CONFIRMATION") and age > ttl_watch(it.get("market")):
             it["status"], it["ts"] = "EXPIRED", int(now)
         elif st in FINAL and age > KEEP:
             items.pop(k, None)
@@ -111,13 +142,18 @@ def observe(market, side, cls, anchor=None, zone=None, now=None, h1=None, tf="M1
         items = _items(d)
         key = _find(items, market, side, anchor)
         if cls.endswith("INVALIDATED"):
-            if key:
-                items[key].update(status="INVALIDATED", ts=now, why=items[key].get("why") or "setup invalidated")
-                items[key].setdefault("history", []).append([cls, now])
-                _prune(items, now)
-                _store(mod, d)
+            if key is None:                                        # never seen before: still recorded, so a later promotion of this idea is blocked
+                key = f"{market}|{side}|{anchor:.{digits}f}#inv{now}" if anchor is not None else f"{market}|{side}|{now}#inv"
+                items[key] = {"key": key, "market": market, "side": side, "status": "INVALIDATED", "anchor": anchor, "zone": zone, "tf": tf,
+                              "h1": h1, "session": _session(now), "first": now, "ts": now, "history": [], "digits": digits}
+            items[key].update(status="INVALIDATED", ts=now, why=items[key].get("why") or "setup invalidated")
+            items[key].setdefault("history", []).append([cls, now])
+            _prune(items, now)
+            _store(mod, d)
             return key
         stage = STAGE.get(cls, "AWAITING_CONFIRMATION")             # any other module signal is a candidate: waiting for the unified engine
+        if key is None and is_dead(market, side, anchor, now):     # the idea was invalidated in this cycle: it is not re-opened by a late alert
+            return None
         if key is None:
             key = f"{market}|{side}|{anchor:.{digits}f}" if anchor is not None else f"{market}|{side}|{now}"
             if key in items:                                       # a finished idea with the same anchor: the new one gets its own row
@@ -141,7 +177,8 @@ def observe(market, side, cls, anchor=None, zone=None, now=None, h1=None, tf="M1
         return None
 
 
-def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=None, h1=None, now=None, digits=2, grade=None):
+def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=None, h1=None, now=None, digits=2, grade=None, score=None,
+            counter_trend=False):
     """The unified engine issued CONFIRMED BUY / SELL (uid = its id): the matching open idea becomes CONFIRMED_ENTRY, or a new one is created already
     confirmed. This is the ONLY way to reach CONFIRMED_ENTRY."""
     try:
@@ -161,9 +198,14 @@ def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=N
                           "digits": digits, "session": _session(now)}
         it = items[key]
         it.update(status="CONFIRMED_ENTRY", uid=uid, entry=entry, sl=sl, targets=targets or [], invalidation=invalidation, confirmed_ts=now, ts=now,
-                  grade=grade, session=_session(now), digits=digits)
+                  grade=grade, session=_session(now), digits=digits, score=score, counter_trend=bool(counter_trend))
         if h1:
             it["h1"] = h1
+        try:
+            import strategy_skills
+            it["h1_tag"] = strategy_skills.h1_tag(side, it.get("h1"))
+        except Exception:                                          # noqa: BLE001
+            pass
         it.setdefault("history", []).append(["CONFIRMED", now])
         _prune(items, now)
         _store(mod, d)

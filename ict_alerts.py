@@ -1185,7 +1185,8 @@ def _opportunity_confirmed(mkt, uni, digits, now_ts):
         s = uni.get("setup") or {}
         opportunities.confirm(mkt, uni["side"], uni.get("id"), a.get("entry"), a.get("sl"),
                               a.get("ladder") or [x for x in (a.get("tp1"), a.get("tp2")) if x],
-                              a.get("invalidation") or a.get("early_exit"), (s.get("trends") or {}).get("h1"), now_ts, digits, a.get("grade"))
+                              a.get("invalidation") or a.get("early_exit"), (s.get("trends") or {}).get("h1"), now_ts, digits, a.get("grade"),
+                              a.get("score"), a.get("counter_trend"))
     except Exception as e:                                         # noqa: BLE001
         log.info("opportunity confirm skipped for %s: %s", mkt, e)
 

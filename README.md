@@ -842,3 +842,13 @@ Inspection of `kenan-trader-analyst` (one SKILL.md) against the engine: 4/4 view
 
 ## Opportunity lifecycle (18 Dec): one idea = one row in the app
 `opportunities.py` groups the alerts of the same idea (STATE FLIP, REVERSAL STAGE 3, ZONE APPROACH / ENTRY, RETEST, IFVG RETEST / CONFIRMED, SETUP INVALIDATED, the unified CONFIRMED) under ONE key (market + side + the invalidation anchor; anchors within 0.4% of the price are the same idea) and keeps one state: WATCH -> AWAITING_CONFIRMATION -> CONFIRMED_ENTRY, or INVALIDATED / EXPIRED (final). The watch alerts never confirm: CONFIRMED_ENTRY is reached ONLY when the unified engine issues CONFIRMED BUY / SELL (it already checks the retest, the closed confirmation candle in the direction, the intact invalidation, the room to the target and the other gates; nothing is re-decided or duplicated, and Order Flow Pulse still never enters alone). A cancelled / expired unified signal turns its row INVALIDATED / EXPIRED (`sync_unified`). Rows are stored in `app_snapshot.json` (`opps_rows`, confirmed first); the app has a new "الفرص" chip in the Trades tab showing direction, M15 / session, H1 state, invalidation level, Entry / SL / TP1-3 for confirmed entries, the alert sequence and a chart button. Watch ideas expire after 6 h without news, confirmed entries leave after 4 h, finished rows after 24 h. Alerts only: no execution anywhere. The app code is checked by the CI build (no Kotlin compiler in the sandbox).
+
+## Counter-H1 CONFIRMED path, one lifecycle per pair (signals only)
+- A BUY/SELL against the H1 trend can now be CONFIRMED, but only with: score >= 85 (90 if H4 is against it too), M15 structure and Fibonacci leg already
+  in the trade direction, all six mandatory conditions, a London / New York kill zone, room to the next liquidity >= 1.5x the stop, the Asian range swept on
+  the right side (AMD) and the retest in the right premium / discount half (`strategy_skills.py`). The alert carries
+  "COUNTER-H1 TRADE ... use HALF the usual risk" and the app shows "عكس H1". Aligned signals keep score >= 80. `COUNTER_TREND_CONFIRM=0` switches the path off,
+  `COUNTER_TREND_CONFIRM_SCORE` changes the 85.
+- `markets.canonical` strips broker suffixes (XAUUSD.m, XAUUSDm, EURUSD.pro, NAS100#): one pair, one key.
+- `opportunities.py` (the correlator): after SETUP INVALIDATED the same idea (pair + side + anchor) cannot be re-armed or CONFIRMED for 6 h (the unified
+  engine holds that alert back); each pair has its own TTL (`OPP_TTL_H_<PAIR>`). App label: AWAITING_CONFIRMATION = ARMED.

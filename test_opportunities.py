@@ -52,7 +52,9 @@ def test_invalidated_alert_ends_the_idea_and_removes_the_confirmed_entry(monkeyp
     op.observe("BTCUSD", "buy", "INVALIDATED", 43900.0, None, T + 600)
     r = snap(tmp_path)["opps_rows"]
     assert r[0]["status"] == "INVALIDATED" and not [x for x in r if x["status"] == "CONFIRMED_ENTRY"]
-    op.observe("BTCUSD", "buy", "STATE_FLIP", 44000.0, None, T + 900)                          # a dead idea is final: a new alert starts a NEW one
+    assert op.observe("BTCUSD", "buy", "STATE_FLIP", 44000.0, None, T + 900) is None          # a late alert of the dead idea does not re-open it
+    assert [x["status"] for x in snap(tmp_path)["opps_rows"]] == ["INVALIDATED"]
+    op.observe("BTCUSD", "buy", "STATE_FLIP", 46000.0, None, T + 900)                          # a clearly different anchor is a new cycle
     st = sorted(x["status"] for x in snap(tmp_path)["opps_rows"])
     assert st == ["INVALIDATED", "WATCH"]
 

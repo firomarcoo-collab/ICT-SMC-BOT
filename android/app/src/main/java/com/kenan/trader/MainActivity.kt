@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             val buy = o.optString("side") == "buy"
             val (label, color) = when (st) {
                 "CONFIRMED_ENTRY" -> "دخول مؤكد ✔" to GREEN
-                "AWAITING_CONFIRMATION" -> "بانتظار التأكيد" to GOLD
+                "AWAITING_CONFIRMATION" -> "ARMED - بانتظار التأكيد" to GOLD
                 "WATCH" -> "مراقبة" to MUTED
                 "INVALIDATED" -> "أُبطلت ✖" to RED
                 else -> "انتهت" to MUTED
@@ -519,7 +519,12 @@ class MainActivity : Activity() {
             if (o.optString("session").isNotEmpty() && o.optString("session") != "null") meta.add(o.optString("session"))
             val h1 = o.optString("h1")
             if (h1.isNotEmpty() && h1 != "null") meta.add("H1: " + (if (h1 == "up") "صاعد" else if (h1 == "down") "هابط" else h1))
+            val tag = o.optString("h1_tag")
+            val counter = tag == "COUNTER_H1" || o.optBoolean("counter_trend", false)
+            if (st == "CONFIRMED_ENTRY" && tag.isNotEmpty() && tag != "null") meta.add(if (counter) "عكس H1" else if (tag == "WITH_H1") "مع H1" else "H1 غير معروف")
+            if (!o.isNull("score") && st == "CONFIRMED_ENTRY") meta.add("ثقة " + Math.round(o.optDouble("score")) + "/100")
             c.addView(tv(meta.joinToString("  |  "), 12f, MUTED))
+            if (st == "CONFIRMED_ENTRY" && counter) c.addView(tv("⚠️ عكس اتجاه H1 - مخاطرة مخفّفة (نصف المخاطرة المعتادة)", 12f, RED, true).apply { setPadding(0, dp(4), 0, 0) })
             val inv = if (!o.isNull("invalidation")) o.optDouble("invalidation") else if (!o.isNull("anchor")) o.optDouble("anchor") else Double.NaN
             if (!inv.isNaN()) c.addView(tv("مستوى الإبطال (Invalidation): " + String.format(Locale.US, "%." + o.optInt("digits", 2) + "f", inv), 12f, RED).apply { setPadding(0, dp(4), 0, 0) })
             if (st == "CONFIRMED_ENTRY") {
