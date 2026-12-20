@@ -92,7 +92,7 @@ def test_stuck_armed_idea_reports_the_blocking_rule(monkeypatch, snap, caplog):
 def test_reason_families():
     k = op.reason_kind
     assert k("confirmation expired: the M5 confirmation candle closed 900s ago") == "TTL_EXPIRED"
-    assert k("the confirmation candle is too old (M5)") == "NO_CONFIRM_CANDLE"
+    assert k("the confirmation candle is too old (M5)") == "WAITING_CONFIRMATION_CANDLE" and k("the confirmation candle is a doji / indecision (body 10%)") == "NO_CONFIRM_CANDLE"
     assert k("score 60 below the threshold 75") == "LOW_SCORE" and k("net R:R 1.2 is below 2.0") == "LOW_RR"
     assert k("mandatory condition missing: retest") == "MANDATORY_MISSING" and k("counter-H1 needs a score of 85") == "COUNTER_H1_GATED"
     assert k("market closed (weekend)") == "MARKET_CLOSED"
@@ -195,3 +195,11 @@ def test_notification_payload_carries_tab_and_target():
         alert_backend.register(None)
     assert (got[0]["kind"], got[0]["tab"], got[0]["target"]) == ("CONFIRMED", "open", "XAUUSD-UNI-buy-s1")
     assert (got[1]["kind"], got[1]["tab"], got[1]["target"]) == ("ENTRY", "opps", "")        # an analysis alert never lands on the empty open list
+
+
+def test_final_gate_checks_the_strategy_votes_when_reported():
+    res = {"main": {"entry": 2000.0, "sl": 1990.0, "tp2": 2020.0, "early_exit": 1995.0, "trends": {"h4": "up"}}, "side": "buy", "score": 80, "counter_trend": False,
+           "levels": {"smc": "CONFIRMED", "scalper": "CONFIRMED"}, "pulse": "SUPPORTIVE"}
+    assert ue._final_gate(res, "XAUUSD", NOW, True) is None
+    assert ue._final_gate(dict(res, levels={"smc": "CONFIRMED", "scalper": "SETUP"}), "XAUUSD", NOW, True)[0] == "MODULES"
+    assert ue._final_gate(dict(res, counter_trend=True, score=90, pulse="CONFLICTED"), "XAUUSD", NOW, True)[0] == "MODULES"

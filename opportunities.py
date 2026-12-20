@@ -328,11 +328,11 @@ def sync_unified(market, now=None):
         return False
 
 
-KINDS = (("market closed", "MARKET_CLOSED"), ("news", "NEWS_BLOCK"), ("invalidation", "INVALIDATION_MISMATCH"), ("invalidated", "INVALIDATED"),
+KINDS = (("market closed", "MARKET_CLOSED"), ("spread is", "SPREAD_TOO_WIDE"), ("too old", "WAITING_CONFIRMATION_CANDLE"), ("news", "NEWS_BLOCK"), ("invalidation", "INVALIDATION_MISMATCH"), ("invalidated", "INVALIDATED"),
          ("expired", "TTL_EXPIRED"), ("feed", "FEED_LATE"),
          ("counter-h1", "COUNTER_H1_GATED"), ("countertrend", "COUNTER_H1_GATED"), ("h1", "COUNTER_H1_GATED"), ("h4", "COUNTER_H1_GATED"),
          ("r:r", "LOW_RR"), ("reward", "LOW_RR"), ("net rr", "LOW_RR"), ("score", "LOW_SCORE"), ("points", "LOW_SCORE"),
-         ("confirmation candle", "NO_CONFIRM_CANDLE"), ("doji", "NO_CONFIRM_CANDLE"), ("not bullish", "NO_CONFIRM_CANDLE"), ("not bearish", "NO_CONFIRM_CANDLE"),
+         ("confirmation candle", "NO_CONFIRM_CANDLE"), ("doji", "NO_CONFIRM_CANDLE"), ("extreme tail", "NO_CONFIRM_CANDLE"), ("not bullish", "NO_CONFIRM_CANDLE"), ("not bearish", "NO_CONFIRM_CANDLE"),
          ("correlat", "CORRELATION"), ("mandatory", "MANDATORY_MISSING"), ("no live signal", "NO_MAIN_SIGNAL"),
          ("module", "MODULES"), ("pulse", "MODULES"))
 CODES = ("TTL_EXPIRED", "NO_CONFIRM_CANDLE", "LOW_SCORE", "COUNTER_H1_GATED", "INVALIDATION_MISMATCH", "MARKET_CLOSED", "DUPLICATE_SUPPRESSED")   # the audit codes asked for
@@ -348,12 +348,21 @@ def reason_kind(text):
     return "OTHER"
 
 
+TIME_MARKET = {"MARKET_CLOSED", "WAITING_CONFIRMATION_CANDLE", "TTL_EXPIRED", "FEED_LATE", "NEWS_BLOCK"}       # about WHEN: the clock, the market, the data, the news
+HOUSEKEEPING = {"DUPLICATE_SUPPRESSED"}                                                                      # an alert merged or dropped as a repeat
+# everything else is TECHNICAL: the setup itself failed a rule (LOW_RR, LOW_SCORE, COUNTER_H1_GATED, INVALIDATION_MISMATCH, NO_CONFIRM_CANDLE, SPREAD_TOO_WIDE, MODULES ...)
+
+
+def category(code):
+    return "TIME_MARKET" if code in TIME_MARKET else "HOUSEKEEPING" if code in HOUSEKEEPING else "TECHNICAL"
+
+
 def audit(code, market, side=None, detail="", now=None):
     """One line in the audit log (OPP_AUDIT_FILE, default opportunity_audit.jsonl): why an idea was held back, merged or closed. Never raises."""
     try:
         import json
         path = os.environ.get("OPP_AUDIT_FILE") or "opportunity_audit.jsonl"
-        row = {"ts": int(now or time.time()), "market": _canon(market), "side": side, "code": code, "detail": str(detail)[:240]}
+        row = {"ts": int(now or time.time()), "market": _canon(market), "side": side, "code": code, "category": category(code), "detail": str(detail)[:240]}
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:                                              # noqa: BLE001

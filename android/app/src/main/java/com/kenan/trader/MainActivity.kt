@@ -695,7 +695,7 @@ class MainActivity : Activity() {
                     "TTL_EXPIRED" -> "انتهت مهلة التأكيد"; "NO_CONFIRM_CANDLE" -> "شمعة التأكيد"; "LOW_SCORE" -> "درجة التوافق"; "COUNTER_H1_GATED" -> "عكس H1 لم يستوفِ شروطه"
                     "LOW_RR" -> "نسبة R:R"; "MARKET_CLOSED" -> "السوق مغلق"; "MANDATORY_MISSING" -> "شرط أساسي ناقص"; "NO_MAIN_SIGNAL" -> "لا إشارة أساسية بعد"
                     "CORRELATION" -> "ارتباط مع صفقة أخرى"; "FEED_LATE" -> "تأخر البيانات"; "MODULES" -> "اختلاف الاستراتيجيات"; "NEWS_BLOCK" -> "خبر عالي التأثير قريب"
-                    "INVALIDATION_MISMATCH" -> "عدم تطابق مستوى الإبطال"; "INVALIDATED" -> "أُبطلت"; else -> "شرط ناقص"
+                    "INVALIDATION_MISMATCH" -> "عدم تطابق مستوى الإبطال"; "WAITING_CONFIRMATION_CANDLE" -> "بانتظار إغلاق شمعة التأكيد"; "SPREAD_TOO_WIDE" -> "السبريد كبير نسبة للإبطال"; "INVALIDATED" -> "أُبطلت"; else -> "شرط ناقص"
                 }
                 c.addView(tv("لم تتأكد بعد ($kindAr): " + blk, 11f, GOLD).apply { setPadding(0, dp(4), 0, 0) })
             }

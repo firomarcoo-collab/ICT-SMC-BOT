@@ -1126,6 +1126,11 @@ def _final_gate(res, market, now_ts, fresh):
               (sl <= entry or tp2 >= entry or (ee is not None and ee <= entry) or (inv is not None and inv <= entry))
         if bad:
             return "INVALIDATION_MISMATCH", "stop / early exit / target are not on the right side of the entry"
+        lv = res.get("levels") or {}
+        if lv and any(v != "CONFIRMED" for v in lv.values()):          # the votes of SMC Prime and the Session Scalper must both stand when they are reported
+            return "MODULES", "strategy votes: " + ", ".join(f"{k} {v}" for k, v in lv.items() if v != "CONFIRMED") + " is not CONFIRMED"
+        if res.get("pulse") == "CONFLICTED" and res.get("counter_trend"):
+            return "MODULES", "Order Flow Pulse conflicts with a counter-H1 entry"
         tr = m.get("trends") or {}
         h4_opp = tr.get("h4") in ("up", "down") and (tr.get("h4") == "down") == buy
         rr = strategy_skills.practical_rr(entry, sl, tp2)

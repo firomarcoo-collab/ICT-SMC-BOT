@@ -263,3 +263,42 @@ def test_micro_fvg_is_ignored():
     bars += [bar(101, 101.5, 100.5, 101.2), bar(101.2, 101.3, 101.0, 101.25), bar(101.6, 101.9, 101.55, 101.8)]      # a 0.05 gap (101.5 to 101.55) on an ATR of about 3
     assert [g for g in sk.fvg_scan(bars) if g["index"] == len(bars) - 2] == []
     assert any(g["index"] == len(bars) - 2 for g in sk.fvg_scan(bars, min_atr=0))
+
+
+# ---- candle quality, spread guard, counter-trend target, audit categories --------------------------------------------------------
+def test_confirmation_candle_quality():
+    import selective
+    ok = {"open": 100, "high": 102.2, "low": 99.9, "close": 102.0}
+    assert selective.confirm_candle_quality(ok, "buy") == ""
+    assert "doji" in selective.confirm_candle_quality({"open": 100, "high": 103, "low": 97, "close": 100.4}, "buy")
+    assert "extreme tail" in selective.confirm_candle_quality({"open": 100, "high": 106, "low": 99.8, "close": 102.0}, "buy")      # a long upper wick closing a buy
+    assert "extreme tail" in selective.confirm_candle_quality({"open": 102, "high": 102.2, "low": 96, "close": 100.0}, "sell")
+    assert selective.confirm_candle_quality({"open": 100, "high": 106, "low": 99.8, "close": 102.0}, "sell") == ""             # the same tail is fine FOR a sell
+
+
+def test_spread_guard_is_relative_to_the_invalidation_distance():
+    import selective
+    assert selective.spread_vs_invalidation(0.2, 10.0) == "" and "SPREAD_TOO_WIDE" in selective.spread_vs_invalidation(2.0, 10.0)
+    assert selective.spread_vs_invalidation(None, 10.0) == ""                                   # unknown: cost_check decides
+
+
+def test_counter_trend_needs_a_named_target_and_rr_two():
+    base = {"side": "buy", "entry": 100.0, "sl": 99.0, "tp2": 102.0, "qx": {"room": 2.5, "amd": None}}
+    ok = [p for p in sk.counter_trend_problems(base, NOW) if "kill zone" not in p]
+    assert ok == []
+    assert any("no clear liquidity target" in p for p in sk.counter_trend_problems(dict(base, qx={"room": 99.0}), NOW))
+    assert any("needs >= 2.0x" in p for p in sk.counter_trend_problems(dict(base, qx={"room": 1.8}), NOW))
+    assert any("R:R to TP2 is 1:1.5" in p for p in sk.counter_trend_problems(dict(base, tp2=101.5), NOW))
+    assert sk.confluence_verdict(90, True, 2.0) == (True, [])
+
+
+def test_audit_separates_time_market_from_technical(env):
+    for code in ("MARKET_CLOSED", "WAITING_CONFIRMATION_CANDLE", "TTL_EXPIRED"):
+        op.audit(code, "XAUUSD", "buy", "x", NOW)
+    for code in ("LOW_RR", "INVALIDATION_MISMATCH", "LOW_SCORE", "COUNTER_H1_GATED"):
+        op.audit(code, "XAUUSD", "buy", "x", NOW)
+    rows_ = [json.loads(x) for x in (env / "audit.jsonl").read_text().splitlines()]
+    cat = {r["code"]: r["category"] for r in rows_}
+    assert {c for c, k in cat.items() if k == "TIME_MARKET"} == {"MARKET_CLOSED", "WAITING_CONFIRMATION_CANDLE", "TTL_EXPIRED"}
+    assert {c for c, k in cat.items() if k == "TECHNICAL"} == {"LOW_RR", "INVALIDATION_MISMATCH", "LOW_SCORE", "COUNTER_H1_GATED"}
+    assert op.category("DUPLICATE_SUPPRESSED") == "HOUSEKEEPING"

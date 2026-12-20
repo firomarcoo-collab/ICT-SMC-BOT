@@ -46,7 +46,7 @@ def test_counter_h1_confirms_with_warning_when_all_checks_pass():
 
 def test_counter_h1_needs_room_amd_killzone(monkeypatch):
     r = go(dict(CT_BUY, qx={"room": 1.0, "amd": "manipulation/aligned"}))
-    assert r["decision"] == "WAIT" and "room to the next liquidity" in " ".join(r["reasons"])
+    assert r["decision"] == "WAIT" and "next liquidity" in " ".join(r["reasons"])
     r = go(dict(CT_BUY, qx={"room": 2.0, "amd": "manipulation"}))
     assert r["decision"] == "WAIT" and "AMD" in " ".join(r["reasons"])
     import protocol_grading

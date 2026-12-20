@@ -582,6 +582,39 @@ def confirm_max_age_bars():
         return 1
 
 
+def confirm_candle_quality(bar, side):
+    """'' when the closed confirmation candle is a clean one, else the reason. Rejected: a doji / indecision candle (body under CONFIRM_MIN_BODY of the range,
+    default 0.25) and an extreme tail AGAINST the trade (the wick on the far side of the direction over CONFIRM_MAX_COUNTER_WICK of the range, default 0.5):
+    a buy that closes after a long upper wick, or a sell after a long lower wick, is a rejection of the move, not a confirmation. 0 switches a part off."""
+    try:
+        o, h, l, c = (float(bar[k]) for k in ("open", "high", "low", "close"))
+        rng = h - l
+        if rng <= 0:
+            return "the confirmation candle has no range"
+        min_body = float(os.environ.get("CONFIRM_MIN_BODY") or 0.25)
+        max_wick = float(os.environ.get("CONFIRM_MAX_COUNTER_WICK") or 0.5)
+        if min_body and abs(c - o) / rng < min_body:
+            return f"the confirmation candle is a doji / indecision (body {abs(c - o) / rng:.0%} of its range, needs {min_body:.0%})"
+        counter = (h - max(o, c)) if side == "buy" else (min(o, c) - l)
+        if max_wick and counter / rng > max_wick:
+            return f"extreme tail against the trade ({counter / rng:.0%} of the range, max {max_wick:.0%})"
+    except (KeyError, TypeError, ValueError):
+        return ""
+    return ""
+
+
+def spread_vs_invalidation(spread, risk):
+    """'' when the spread is small next to the invalidation distance, else the reason. MAX_SPREAD_RISK_FRAC (default 0.15): the spread may not eat more
+    than that share of the stop distance (it is paid at entry and again at the stop). Unknown spread is handled by cost_check, not here."""
+    try:
+        frac = float(os.environ.get("MAX_SPREAD_RISK_FRAC") or 0.15)
+        if spread is not None and risk and frac and spread / risk > frac:
+            return f"spread is {spread / risk:.0%} of the stop (the invalidation distance), max {frac:.0%}: SPREAD_TOO_WIDE"
+    except (TypeError, ValueError, ZeroDivisionError):
+        return ""
+    return ""
+
+
 def late_confirmation_problem(side, price, entry, sl, tp1, risk):
     """'' when a late confirmation may still be used, else the reason. The price (last closed M5) must be: above the stop (buy) / below it (sell),
     not more than half a risk away from the entry on the better side, and not more than 30% of the way to TP1 (no chasing)."""
@@ -821,6 +854,10 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     if side is None:
         res["reasons"].append(f"last closed {tf_label} candle is a doji")
         return res
+    bad_candle = confirm_candle_quality(primary, side)
+    if bad_candle:
+        res["reasons"].append(bad_candle)
+        return res
     rep["confirm_tf"] = tf_label
     rep["confirm"] = (f"closed {tf_label} {_ohlc(primary)} "
                       f"({'bullish' if side == 'buy' else 'bearish'})")
@@ -1010,6 +1047,11 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
         else cfg.max_risk_atr                      # the structural stop is wider by design: its own ceiling per asset class
     if atr15 and risk > max_atr * atr15:
         res["reasons"].append(f"stop too wide ({risk / atr15:.1f} M15 ATR)")
+        checks["cost"] = False
+        return res
+    wide_spread = spread_vs_invalidation(spread, risk_q)
+    if wide_spread:
+        res["reasons"].append(wide_spread)
         checks["cost"] = False
         return res
     ok_cost, cost, note = cost_check(risk_q, spread, commission_price, cfg)

@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 
 OTE_LO, OTE_HI = 0.62, 0.79
+COUNTER_MIN_RR = 2.0                                                # a counter-H1 entry needs at least this R:R at the final confirmation, whatever MIN_NET_RR says
 MIN_ROOM = 1.5                                                      # room to the next liquidity, in multiples of the stop distance
 
 
@@ -78,9 +79,18 @@ def counter_trend_problems(main, now_ts, h4_opposes=False):
     q = _qx(main)
     room = q.get("room")
     if room is None:
-        out.append("room to the next liquidity is unknown (needs >= %.1fx the stop)" % MIN_ROOM)
-    elif room < MIN_ROOM:
-        out.append("room to the next liquidity is %.1fx the stop (needs >= %.1fx)" % (room, MIN_ROOM))
+        out.append("room to the next liquidity is unknown (needs a clear liquidity target >= %.1fx the stop)" % COUNTER_MIN_RR)
+    elif room >= 99:
+        out.append("no clear liquidity target ahead (open path): a counter-H1 entry needs a named pool to aim at")
+    elif room < COUNTER_MIN_RR:
+        out.append("the next liquidity is %.1fx the stop away (a counter-H1 entry needs >= %.1fx)" % (room, COUNTER_MIN_RR))
+    try:
+        e, sl, tp2 = main.get("entry"), main.get("sl"), main.get("tp2")
+        rr = abs(float(tp2) - float(e)) / abs(float(e) - float(sl))
+        if rr < COUNTER_MIN_RR:
+            out.append("R:R to TP2 is 1:%.1f (a counter-H1 entry needs >= 1:%.1f)" % (rr, COUNTER_MIN_RR))
+    except (TypeError, ValueError, ZeroDivisionError):
+        out.append("R:R to TP2 could not be computed")
     amd = q.get("amd")
     if isinstance(amd, str) and amd.split("/")[0] in ("manipulation", "distribution") and not amd.endswith("/aligned"):
         out.append("AMD: the Asian range was swept on the wrong side for this direction")
@@ -247,7 +257,7 @@ def confluence_verdict(score, counter_trend, rr, news_blocked=False, h4_opposes=
     need = counter_trend_need(h4_opposes) if counter_trend else int(os.environ.get("CONFIRM_MIN_SCORE") or 75)
     if score is None or score < need:
         codes.append("COUNTER_H1_GATED" if counter_trend else "LOW_SCORE")
-    if rr is None or rr < min_rr():
+    if rr is None or rr < (max(min_rr(), COUNTER_MIN_RR) if counter_trend else min_rr()):
         codes.append("LOW_RR")
     if news_blocked:
         codes.append("NEWS_BLOCK")
