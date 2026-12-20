@@ -261,6 +261,7 @@ class MainActivity : Activity() {
         val st = s?.optJSONObject("stats")
         if (st == null || st.optInt("trades") == 0) {
             perf.addView(tv("لا توجد صفقات مسجلة بعد. لن تظهر نسبة نجاح قبل أن يسجّل البوت صفقات حقيقية.", 13f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+            perf.addView(chip("افتح الصفقات المغلقة ◂", false) { tradesTab = "closed"; show(1); renderSignals() })
             return
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, dp(6)) }
@@ -276,7 +277,16 @@ class MainActivity : Activity() {
     /** The merged reading of all alerts / modules per market and the plain result: ENTER (with the plan), WAIT (with what is missing) or IGNORE. */
     private fun renderVerdicts(s: JSONObject?) {
         verdictCard.removeAllViews()
-        verdictCard.addView(tv("الحكم الآن (دمج كل التنبيهات)", 16f, TEXT, true))
+        val vh = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        vh.addView(tv("الحكم الآن", 16f, TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        vh.addView(chip("🔄 تحديث الآن", true) {
+            refresh()
+            android.widget.Toast.makeText(this, "قُرئت أحدث لقطة من البوت", android.widget.Toast.LENGTH_SHORT).show()
+        })
+        verdictCard.addView(vh)
+        val scan = s?.optJSONObject("market_state")?.optLong("scan_ts", 0L) ?: 0L
+        val upd = if (scan > 0) scan else (s?.optLong("updated", 0L) ?: 0L)
+        verdictCard.addView(tv(if (upd > 0) "آخر فحص ناجح: " + SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(upd * 1000)) + " (دمج كل التنبيهات)" else "لا يوجد فحص ناجح بعد: فعّل البوت من الأعلى.", 11f, MUTED))
         val v = s?.optJSONObject("verdicts")
         if (v == null || v.length() == 0) {
             verdictCard.addView(tv("بانتظار أول فحص للأسواق بعد التفعيل.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
@@ -319,6 +329,13 @@ class MainActivity : Activity() {
             protoCard.addView(tv("بانتظار أول فحص للأسواق بعد التفعيل.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
             return
         }
+        val ms = s.optJSONObject("market_state")
+        if (ms != null) {
+            val wk = ms.optBoolean("weekend")
+            val cl = ms.optJSONArray("closed")
+            protoCard.addView(tv(if (wk) "🔒 عطلة نهاية الأسبوع: الأسواق مغلقة عدا الكريبتو (BTCUSD مفتوح). لا تأكيدات جديدة على الذهب والفوركس والمؤشرات حتى الافتتاح."
+                                 else if (cl != null && cl.length() > 0) "بعض الأسواق مغلقة الآن" else "🟢 الأسواق مفتوحة", 12f, if (wk) GOLD else GREEN, true).apply { setPadding(0, dp(6), 0, dp(2)) })
+        }
         val zone = p.optString("kill_zone")
         protoCard.addView(tv(if (zone.isNotEmpty() && zone != "null") "داخل نافذة التداول: $zone (بتوقيت عمّان)" else "خارج نوافذ التداول (لندن 10:00-12:00، نيويورك 15:30-18:30 عمّان)",
             13f, if (zone.isNotEmpty() && zone != "null") GREEN else GOLD, true).apply { setPadding(0, dp(6), 0, dp(2)) })
@@ -352,6 +369,7 @@ class MainActivity : Activity() {
         val w = s?.optJSONObject("stats")?.optJSONObject("week")
         if (w == null || w.optInt("trades") == 0) {
             weekly.addView(tv("لا توجد صفقات مسجلة في آخر 7 أيام.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+            weekly.addView(chip("افتح الصفقات المغلقة ◂", false) { tradesTab = "closed"; show(1); renderSignals() })
             return
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(4)) }
@@ -446,7 +464,7 @@ class MainActivity : Activity() {
             "APPROVE" -> "تقييم آلي: موافقة ✔" to GREEN
             "CAUTION" -> "تقييم آلي: حذر ⚠" to GOLD
             "REJECT" -> "تقييم آلي: مرفوض ✖" to RED
-            else -> "AI: N/A" to MUTED
+            else -> "تقييم آلي: غير متوفر لهذه البطاقة (صفقة قديمة أو بيانات ناقصة)" to MUTED
         }
         val sc = if (o.isNull("ai_score")) "" else "  ${o.optInt("ai_score")}/100"
         c.addView(tv(txt + sc, 12f, col, true).apply { setPadding(0, dp(4), 0, 0) })
@@ -456,24 +474,43 @@ class MainActivity : Activity() {
         if (rn.isNotEmpty() && rn != "null") c.addView(tv("⚠ $rn", 11f, GOLD))
     }
 
-    private val aiCache = HashMap<String, String>()           // one paid call per card per session: the answer is kept until the app closes
+    private val aiCache = HashMap<String, String>()           // the free analysis of a card, kept until the app closes
+    private var highlightId: String? = null                   // a CONFIRMED card reached from the Office screen: framed and blinked once
 
-    /** «تحليل AI»: optional on-demand Claude analysis with the user's own key (Settings). No key / no internet = «AI: N/A», nothing else changes. */
+    /** Free local analysis: the bot's own rule-based assessment (or, for older rows, the same rules on the card's numbers). No internet, no key, no cost. */
+    private fun localAnalysis(o: JSONObject): String {
+        val e = o.optDouble("entry", Double.NaN); val sl = o.optDouble("sl", Double.NaN); val tp = o.optDouble("tp2", Double.NaN)
+        val risk = Math.abs(e - sl)
+        val rr = if (e.isNaN() || sl.isNaN() || tp.isNaN() || risk == 0.0) Double.NaN else Math.abs(tp - e) / risk
+        val sc = if (o.isNull("score")) Double.NaN else o.optDouble("score")
+        val notes = ArrayList<String>()
+        if (o.optBoolean("counter_trend")) notes.add("عكس اتجاه H1: استخدم نصف المخاطرة")
+        if (!rr.isNaN() && rr < 2.0) notes.add(String.format(Locale.US, "R:R الحقيقي 1:%.1f أقل من 1:2", rr))
+        val bot = o.optString("ai_risk_note")
+        if (bot.isNotEmpty() && bot != "null") notes.add(bot)
+        var v = o.optString("ai_verdict", "N/A")
+        if (v == "N/A" || v.isEmpty()) {
+            v = if (rr.isNaN() && sc.isNaN()) "N/A" else if (!rr.isNaN() && rr < 1.5) "REJECT" else if (!sc.isNaN() && sc >= 80.0 && !rr.isNaN() && rr >= 2.0 && notes.isEmpty()) "APPROVE" else "CAUTION"
+        }
+        val word = when (v) { "APPROVE" -> "موافقة ✔"; "REJECT" -> "مرفوض ✖"; "CAUTION" -> "حذر ⚠"; else -> "لا توجد بيانات كافية في هذه البطاقة (صفقة قديمة)" }
+        val sb = StringBuilder("🤖 تحليل مجاني محلي (قواعد البوت، يعمل بدون إنترنت أو مفتاح)\nالحكم: $word")
+        if (!sc.isNaN()) sb.append(String.format(Locale.US, "\nدرجة التوافق: %.0f/100", sc))
+        if (!rr.isNaN()) sb.append(String.format(Locale.US, "\nR:R إلى TP2: 1:%.1f", rr))
+        val sm = o.optString("ai_summary")
+        if (sm.isNotEmpty() && sm != "null" && !sm.startsWith("AI: N/A")) sb.append("\n").append(sm)
+        for (n in notes) sb.append("\n⚠ ").append(n)
+        sb.append("\nرأي آلي للمعلومة فقط؛ القرار لك في MT5.")
+        return sb.toString()
+    }
+
     private fun addAiButton(c: LinearLayout, o: JSONObject) {
         val id = o.optString("id").ifEmpty { o.optString("market") + o.optString("entry") }
         val out = tv(aiCache[id] ?: "", 12f, TEXT).apply { setPadding(0, dp(4), 0, 0); visibility = if (aiCache.containsKey(id)) View.VISIBLE else View.GONE }
-        val btn = chip("🤖 تحليل AI", false) {}
+        val btn = chip("🤖 تحليل AI (مجاني)", false) {}
         btn.setOnClickListener {
-            val key = prefs.getString("ANTHROPIC_API_KEY", "") ?: ""
-            if (key.isBlank()) { out.text = "AI: N/A — أضف مفتاح Claude في الإعدادات (اختياري، مدفوع من حسابك)"; out.visibility = View.VISIBLE; return@setOnClickListener }
-            if (aiCache.containsKey(id)) { out.text = aiCache[id]; out.visibility = View.VISIBLE; return@setOnClickListener }
-            out.text = "جارٍ التحليل…"; out.visibility = View.VISIBLE; btn.isEnabled = false
-            AiAnalyzer.analyze(key, o) { text, ok ->
-                runOnUiThread {
-                    if (ok) aiCache[id] = text
-                    out.text = text; btn.isEnabled = true
-                }
-            }
+            val t = localAnalysis(o)
+            aiCache[id] = t
+            out.text = t; out.visibility = View.VISIBLE
         }
         c.addView(btn)
         c.addView(out)
@@ -483,6 +520,11 @@ class MainActivity : Activity() {
         val buy = o.optString("side") == "buy"
         val st = o.optString("state")
         val c = card(if (closed) LINE else if (buy) GREEN else RED)
+        if (!closed && highlightId != null && o.optString("id") == highlightId) {      // reached from the Office button: gold frame and a light blink, once
+            c.background = shape(CARD, 20, GOLD)
+            android.animation.ObjectAnimator.ofFloat(c, "alpha", 1f, 0.35f, 1f).apply { duration = 700; repeatCount = 2 }.start()
+            highlightId = null
+        }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(badge(if (buy) "BUY" else "SELL", if (buy) GREEN else RED, ONACC))
         head.addView(tv(o.optString("market"), 17f, TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
@@ -594,9 +636,18 @@ class MainActivity : Activity() {
             if (st == "CONFIRMED_ENTRY" && tag.isNotEmpty() && tag != "null") meta.add(if (counter) "عكس H1" else if (tag == "WITH_H1") "مع H1" else "H1 غير معروف")
             if (!o.isNull("score") && st == "CONFIRMED_ENTRY") meta.add("ثقة " + Math.round(o.optDouble("score")) + "/100")
             c.addView(tv(meta.joinToString("  |  "), 12f, MUTED))
-            if (st == "CONFIRMED_ENTRY" && counter) c.addView(tv("⚠️ عكس اتجاه H1 - مخاطرة مخفّفة (نصف المخاطرة المعتادة)", 12f, RED, true).apply { setPadding(0, dp(4), 0, 0) })
+            if (st == "CONFIRMED_ENTRY" && counter) c.addView(badge("⚠ عكس H1 - مخاطرة مخفّفة (نصف المخاطرة)", RED, ONACC).apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, 0) })
+            if (st != "CONFIRMED_ENTRY" && st != "INVALIDATED" && st != "EXPIRED") {
+                val vd = snapshot()?.optJSONObject("verdicts")?.optJSONObject(o.optString("market"))
+                if (vd != null && !vd.isNull("score")) {
+                    val sc = vd.optDouble("score"); val th = vd.optDouble("threshold")
+                    val gap = th - sc
+                    c.addView(tv(if (gap <= 0) String.format(Locale.US, "درجة التوافق الآن %.0f (الحد %.0f): وصلت للحد، ينقص شروط التأكيد الأخرى", sc, th)
+                                 else String.format(Locale.US, "درجة التوافق الآن %.0f من %.0f: ينقصها %.0f نقطة للتأكيد", sc, th, gap), 12f, if (gap <= 5) GOLD else MUTED).apply { setPadding(0, dp(4), 0, 0) })
+                }
+            }
             val inv = if (!o.isNull("invalidation")) o.optDouble("invalidation") else if (!o.isNull("anchor")) o.optDouble("anchor") else Double.NaN
-            if (!inv.isNaN()) c.addView(tv("مستوى الإبطال (Invalidation): " + String.format(Locale.US, "%." + o.optInt("digits", 2) + "f", inv), 12f, RED).apply { setPadding(0, dp(4), 0, 0) })
+            if (!inv.isNaN()) c.addView(tv("مستوى الإبطال: \u200E" + String.format(Locale.US, "%." + o.optInt("digits", 2) + "f", inv) + "\u200E  (Invalidation)", 12f, RED).apply { setPadding(0, dp(4), 0, 0) })
             if (st == "CONFIRMED_ENTRY") {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 if (!o.isNull("entry")) row.addView(priceCell("Entry", o.optDouble("entry"), TEXT))
@@ -825,14 +876,44 @@ class MainActivity : Activity() {
     private fun buildOffice(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(supportCard())
+        officeConfirmed = card(GREEN)
+        col.addView(officeConfirmed)
+        renderOfficeConfirmed(snapshot())
         col.addView(skillsCard())
         col.addView(checklistCard())
 
         val r = card()
         r.addView(tv("قواعد ثابتة", 16f, TEXT, true))
-        r.addView(tv("• إشارات فقط: التطبيق لا ينفّذ ولا يضع أوامر.\n• الدخول عند [UNIFIED CONFIRMED] فقط.\n• المخاطرة 1% أو أقل لكل صفقة، ولا تتجاوز 2%.\n• لا يُضمن ربح ولا نسبة نجاح.", 12f, MUTED))
+        r.addView(tv("• إشارات فقط: التطبيق لا ينفّذ ولا يضع أوامر.\n• الدخول عند [UNIFIED CONFIRMED] فقط.\n• المخاطرة 1% من الحساب لكل صفقة كحد افتراضي (والحد الأقصى المطلق 2%)، ونصفها (0.5%) للصفقة عكس H1.\n• لا يُضمن ربح ولا نسبة نجاح.", 12f, MUTED))
         col.addView(r)
         return scroll(col)
+    }
+
+    private lateinit var officeConfirmed: LinearLayout
+
+    /** The latest valid [UNIFIED CONFIRMED] trade, if any: a state line plus a button that opens it in Trades > open (and frames it). */
+    private fun renderOfficeConfirmed(s: JSONObject?) {
+        officeConfirmed.removeAllViews()
+        val open = s?.optJSONObject("trades")?.optJSONArray("open")
+        var best: JSONObject? = null
+        if (open != null) for (i in 0 until open.length()) {
+            val t = open.getJSONObject(i)
+            if (t.optString("state") == "CONFIRMED" && t.optBoolean("valid")) { if (best == null || t.optLong("ts") >= best.optLong("ts")) best = t }
+        }
+        officeConfirmed.addView(tv("تنبيه UNIFIED CONFIRMED", 16f, TEXT, true))
+        if (best == null) {
+            officeConfirmed.addView(tv("لا يوجد تنبيه مؤكد صالح الآن. لا تدخل قبل أن يصل.", 13f, GOLD, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+        } else {
+            officeConfirmed.addView(tv("✔ يوجد تنبيه مؤكد صالح: ${best.optString("market")} ${best.optString("side").uppercase()}", 13f, GREEN, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+        }
+        val b = chip("افتح آخر صفقة مؤكدة ◂", best != null) {}
+        val target = best
+        b.setOnClickListener {
+            if (target == null) android.widget.Toast.makeText(this, "لا توجد صفقة مؤكدة صالحة الآن", android.widget.Toast.LENGTH_SHORT).show()
+            else { highlightId = target.optString("id"); tradesTab = "open"; show(1); renderSignals() }
+        }
+        b.alpha = if (best != null) 1f else 0.5f
+        officeConfirmed.addView(b)
     }
 
     private val SUPPORT_EMAIL = "omarabufodeh19@gmail.com"
@@ -906,7 +987,6 @@ class MainActivity : Activity() {
     private fun skillsCard(): View {
         val k = card(GOLD)
         k.addView(tv("مهارات التداول", 16f, TEXT, true))
-        k.addView(tv("نسخ مبنية على قواعد ثابتة داخل التطبيق. مهارات Claude نفسها (تحليل لقطة شاشة، حساب اللوت) تُستخدم في محادثة Claude.", 11f, MUTED))
         val s = snapshot()
         fun section(title: String, body: String) {
             val b = tv(body, 12f, MUTED).apply { visibility = View.GONE; setPadding(0, dp(6), 0, dp(4)) }
@@ -949,9 +1029,9 @@ class MainActivity : Activity() {
                            "لا صفقة مفتوحة على نفس السوق أو سوق مرتبط به", "تنبيه UNIFIED CONFIRMED وصلاحيته لم تنتهِ")
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(tv("قائمة التحقق قبل أي دخول", 16f, TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
-        val counter = tv("0/${items.size} جاهز للدخول", 12f, GOLD, true)
-        head.addView(counter)
         k.addView(head)
+        val counter = tv("0/${items.size} جاهز للدخول", 12f, GOLD, true).apply { setPadding(0, dp(4), 0, 0) }
+        k.addView(counter)
         val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = items.size
             progress = 0
@@ -997,31 +1077,22 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val c = card()
         c.addView(tv("الإعدادات (كلها اختيارية)", 16f, TEXT, true))
-        addField(c, "SYMBOLS", "الأسواق، مثال: XAUUSD,US100,US30,BTCUSD (فارغ = الافتراضي)", "")
+        c.addView(tv("الأسواق (افصل بفاصلة، فارغ = الافتراضي)", 12f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        addField(c, "SYMBOLS", "مثال: XAUUSD,US100,US30,BTCUSD", "")
+        fields["SYMBOLS"]?.apply { isSingleLine = false; minLines = 2; maxLines = 4; gravity = Gravity.TOP or Gravity.START }
         addField(c, "TWELVEDATA_API_KEY", "مفتاح Twelve Data المجاني", "")
-        addField(c, "ALERT_LANG", "لغة التنبيهات: ar أو en", "en")
+        c.addView(tv("لغة التنبيهات", 12f, MUTED).apply { setPadding(0, dp(10), 0, 0) })
+        val langRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cur = prefs.getString("ALERT_LANG", "en") ?: "en"
+        for ((code, name) in listOf("ar" to "العربية", "en" to "English")) langRow.addView(chip(name, cur == code) { prefs.edit().putString("ALERT_LANG", code).apply(); recreate() })
+        c.addView(langRow)
         c.addView(tv("تُحفظ الإعدادات عند الضغط على «تفعيل». أوقف البوت ثم فعّله ليأخذ التغيير.", 11f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(c)
 
         val ai = card()
-        ai.addView(tv("تحليل AI (اختياري)", 16f, TEXT, true))
-        ai.addView(tv("زر «تحليل AI» في بطاقة الصفقة يرسل أرقام الإشارة فقط إلى Claude ويعرض رأيًا قصيرًا. يحتاج مفتاح API خاصًا بك (مدفوع من حسابك في Anthropic، " +
-            "تكلفة تحليل واحد صغيرة جدًا لكنها ليست مجانية) ويُحفظ داخل هذا التطبيق فقط. بدون مفتاح أو إنترنت يظهر AI: N/A ولا يتأثر شيء. التنبيهات فقط، لا تنفيذ.", 12f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
-        val keyBox = EditText(this).apply {
-            hint = "مفتاح Claude API (يبدأ بـ sk-ant-)"
-            setText(prefs.getString("ANTHROPIC_API_KEY", ""))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            textSize = 13f; setTextColor(TEXT); setHintTextColor(MUTED)
-            background = shape(FIELD, 12, LINE)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
-        }
-        ai.addView(keyBox)
-        ai.addView(chip("حفظ المفتاح", true) {
-            prefs.edit().putString("ANTHROPIC_API_KEY", keyBox.text.toString().trim()).apply()
-            aiCache.clear()
-            android.widget.Toast.makeText(this, if (keyBox.text.isBlank()) "تم حذف المفتاح" else "تم حفظ المفتاح", android.widget.Toast.LENGTH_SHORT).show()
-        })
+        ai.addView(tv("تحليل AI — مجاني", 16f, TEXT, true))
+        ai.addView(tv("زر «🤖 تحليل AI (مجاني)» في بطاقة الصفقة يعرض تقييمًا آليًا من قواعد البوت نفسه (التوافق، R:R، H1، الجلسة، المساحة، تأخر البيانات). " +
+            "لا يحتاج مفتاحًا ولا إنترنت ولا يكلّف شيئًا، فلا يتعطل عند انقطاع النت. هو ليس نموذج ذكاء اصطناعي خارجيًا، ورأيه للمعلومة فقط. التنبيهات فقط بلا تنفيذ.", 12f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
         col.addView(ai)
 
         val look = card()
@@ -1079,6 +1150,7 @@ class MainActivity : Activity() {
             prefs.edit().putString(k, s).apply()
             if (s.isNotEmpty()) o.put(k, s)
         }
+        o.put("ALERT_LANG", prefs.getString("ALERT_LANG", "en") ?: "en")
         return o.toString()
     }
 
@@ -1110,6 +1182,7 @@ class MainActivity : Activity() {
         renderMarkets(s)
         renderSignals()
         renderChart(s)
+        if (::officeConfirmed.isInitialized) renderOfficeConfirmed(s)
     }
 
     private val ticker = object : Runnable {

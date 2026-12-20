@@ -1007,6 +1007,9 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 why = _corr_block(d, market, res["side"], now_ts)
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [why]
+            elif not _market_open(res, now_ts):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = ["market closed (weekend): no new CONFIRMED entry until it reopens (crypto is not affected)"]
             elif (dead := _dead_cycle(res, now_ts)):
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [dead]
@@ -1073,6 +1076,17 @@ def _ai(res, now_ts):
         return ai_review.for_signal(res, now_ts, FEED_LAG.get(_canon(res["market"]), 0))
     except Exception:                                              # noqa: BLE001
         return {"ai_verdict": "N/A", "ai_score": None, "ai_summary": "AI: N/A", "ai_risk_note": ""}
+
+
+def _market_open(res, now_ts):
+    """False only for a non-crypto market during the weekend window (markets.weekend_closed). MARKET_HOURS_GATE=0 switches the gate off. Never raises."""
+    try:
+        if os.environ.get("MARKET_HOURS_GATE", "1") == "0":
+            return True
+        import markets
+        return markets.market_open(res["market"], now_ts)
+    except Exception:                                              # noqa: BLE001
+        return True
 
 
 def _dead_cycle(res, now_ts):

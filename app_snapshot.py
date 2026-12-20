@@ -166,6 +166,21 @@ def protocol_status(state, now_ts):
     return out
 
 
+def market_state(state, now_ts):
+    """Which tracked markets are open now. Weekend window = forex / gold / indices closed, crypto open (markets.market_open). `scan_ts` is the time of
+    this successful scan: the app shows it as «آخر فحص ناجح»."""
+    out = {"weekend": False, "open": [], "closed": [], "scan_ts": int(now_ts)}
+    try:
+        import markets
+        names = sorted({markets.canonical(m) for m in list((state.get("decision") or {}))} | {markets.canonical(m) for m in ("XAUUSD", "US100", "US30", "BTCUSD")})
+        for n in names:
+            (out["open"] if markets.market_open(n, now_ts) else out["closed"]).append(n)
+        out["weekend"] = markets.weekend_closed(now_ts)
+    except Exception:                                              # noqa: BLE001
+        pass
+    return out
+
+
 def record_protocol(now_ts=None, min_interval=20):
     """Writes protocol_status into the snapshot. Never raises."""
     try:
@@ -176,6 +191,7 @@ def record_protocol(now_ts=None, min_interval=20):
         import unified_engine
         st = unified_engine._load()
         d["protocol"] = protocol_status(st, now)
+        d["market_state"] = market_state(st, now)
         d["verdicts"] = verdicts(st, now, unified_engine.min_score() if hasattr(unified_engine, "min_score") else unified_engine.MIN_SCORE)
         _save(d)
     except Exception:                                              # noqa: BLE001

@@ -62,8 +62,10 @@ def _items(d):
     return d.setdefault("opps", {})
 
 
-def _same_idea(it, market, side, anchor, price):
+def _same_idea(it, market, side, anchor, price, tf=None):
     if it["market"] != market or it["side"] != side or it["status"] in FINAL:
+        return False
+    if tf and it.get("tf") and it["tf"] != tf:                     # alerts of another time frame are another card (confirm() passes no tf)
         return False
     a, b = it.get("anchor"), anchor
     if a is None or b is None:
@@ -89,10 +91,10 @@ def is_dead(market, side, anchor, now=None):
         return False
 
 
-def _find(items, market, side, anchor):
+def _find(items, market, side, anchor, tf=None):
     price = anchor
     for k, it in sorted(items.items(), key=lambda kv: -kv[1].get("ts", 0)):
-        if _same_idea(it, market, side, anchor, price):
+        if _same_idea(it, market, side, anchor, price, tf):
             return k
     return None
 
@@ -140,7 +142,7 @@ def observe(market, side, cls, anchor=None, zone=None, now=None, h1=None, tf="M1
         market, side = _canon(market), _side(side)
         mod, d = _snap()
         items = _items(d)
-        key = _find(items, market, side, anchor)
+        key = _find(items, market, side, anchor, tf)
         if cls.endswith("INVALIDATED"):
             if key is None:                                        # never seen before: still recorded, so a later promotion of this idea is blocked
                 key = f"{market}|{side}|{anchor:.{digits}f}#inv{now}" if anchor is not None else f"{market}|{side}|{now}#inv"

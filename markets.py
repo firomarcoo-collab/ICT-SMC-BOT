@@ -164,3 +164,25 @@ def status_table(markets):
 
 if __name__ == "__main__":
     print(status_table(load_markets()))
+
+
+CRYPTO = ("BTCUSD", "ETHUSD", "BTCUSDT", "ETHUSDT", "SOLUSD", "XRPUSD", "LTCUSD", "BNBUSD")
+
+
+def is_crypto(name):
+    n = canonical(name)
+    return n in CRYPTO or n.startswith(("BTC", "ETH")) and n.endswith(("USD", "USDT"))
+
+
+def weekend_closed(now_ts):
+    """True from Friday 22:00 UTC to Sunday 22:00 UTC (forex, gold and index CFDs are closed; the exact broker hour moves by about an hour with
+    daylight saving, so this is a conservative approximation, not a broker clock)."""
+    import time as _t
+    t = _t.gmtime(int(now_ts))
+    wd, hr = t.tm_wday, t.tm_hour                                  # Monday = 0
+    return (wd == 4 and hr >= 22) or wd == 5 or (wd == 6 and hr < 22)
+
+
+def market_open(name, now_ts):
+    """Crypto trades 24/7; every other market is closed during the weekend window above."""
+    return True if is_crypto(name) else not weekend_closed(now_ts)

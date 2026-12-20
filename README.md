@@ -861,8 +861,17 @@ badge (score 80+ and real R:R >= 1:2) and a filter "عرض التوافق الع
 measurements (labelled «تقييم آلي»), NOT a language model: no API key, no network, no cost, nothing stored in the code or the APK. Missing facts show "AI: N/A"
 and never break the card or the alert tone. Alerts only; it cannot open, change or block a trade. A Claude-API version is not built (needs a paid key).
 
-### Optional «🤖 تحليل AI» button (Claude, on demand)
-Settings has a field for YOUR OWN Claude API key (kept only in the app's private preferences: not in the code, not in the APK, not logged, not passed to the bot).
-The button on a trade card sends only that signal's numbers to api.anthropic.com (model `claude-haiku-5-5`) and shows a short Arabic opinion; the answer is cached
-per card until the app closes (one paid call per card). It is paid from the user's own Anthropic account (small, not free). No key, no internet, a refused key or
-a slow answer show `AI: N/A` and change nothing else. The rule-based assessment above stays the default and free. Alerts only.
+### «🤖 تحليل AI (مجاني)» button (replaces the paid Claude-key option)
+The paid Claude-API key field and its network call were removed (20 Dec). The button on a trade card now shows the free local assessment: the bot's own
+rule-based `ai_*` fields (or, for older rows, the same rules on the card's numbers). No internet, no key, no cost; it cannot fail when the network drops.
+It is not an external language model. No free external AI provider is integrated (none was verified). Alerts only.
+
+### 20 Dec batch
+- `markets.weekend_closed / market_open`: from Friday 22:00 to Sunday 22:00 UTC forex, gold and index markets are treated as closed (approximate, daylight saving
+  moves the broker hour by about one); the unified engine issues no NEW CONFIRMED on them (crypto is exempt; `MARKET_HOURS_GATE=0` switches it off).
+  The snapshot carries `market_state`; the Home screen shows the weekend / open state and the last successful scan time.
+- Opportunity cards are matched by pair + side + time frame + anchor (0.4% relative tolerance, so forex / JPY / gold / indices / BTC all work).
+- App: Home «الحكم الآن» has a refresh button (reads the latest snapshot; the bot scans on its own schedule), empty performance / week cards link to closed
+  trades; Office has a UNIFIED CONFIRMED indicator + button (opens and frames the latest valid confirmed trade), the checklist header and counter are on separate
+  lines, the rules text says 1% default / 2% hard cap / 0.5% against H1; opportunity cards show a counter-H1 badge and the score gap to confirmation;
+  Settings has language chips and a multi-line markets field.
