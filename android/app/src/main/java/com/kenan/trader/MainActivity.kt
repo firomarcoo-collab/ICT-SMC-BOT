@@ -503,12 +503,39 @@ class MainActivity : Activity() {
         return sb.toString()
     }
 
-    private fun addAiButton(c: LinearLayout, o: JSONObject) {
-        val id = o.optString("id").ifEmpty { o.optString("market") + o.optString("entry") }
+    /** Free local reading of an OPPORTUNITY card (not yet a trade): the stage, what is missing, the score gap, H1 and session. Advice to wait or act; never an order. */
+    private fun localOppAnalysis(o: JSONObject): String {
+        val st = o.optString("status")
+        val sb = StringBuilder("🤖 تحليل مجاني محلي للفرصة (قواعد البوت، بدون إنترنت أو مفتاح)\n")
+        sb.append("${o.optString("market")} ${if (o.optString("side") == "buy") "شراء" else "بيع"}: ")
+        sb.append(when (st) {
+            "WATCH" -> "مراقبة فقط: الفكرة ظهرت ولم يصل السعر لمنطقة الدخول. لا تفعل شيئًا الآن."
+            "AWAITING_CONFIRMATION" -> "ARMED: السعر عند المنطقة وتنتظر شمعة التأكيد وباقي الشروط. انتظر ولا تدخل قبل تنبيه UNIFIED CONFIRMED."
+            "CONFIRMED_ENTRY" -> if (o.has("valid") && !o.optBoolean("valid")) "مؤكدة لكن انتهت مهلة الدخول: لا تدخل الآن." else "دخول مؤكد من المحرك الموحد: راجع السبريد والخبر ثم قرر بنفسك في MT5."
+            "INVALIDATED" -> "أُبطلت: لا تدخل، وابحث عن فكرة جديدة."
+            else -> "انتهت صلاحيتها."
+        })
+        val blk = o.optString("blocked_by")
+        if ((st == "WATCH" || st == "AWAITING_CONFIRMATION") && blk.isNotEmpty() && blk != "null") sb.append("\nما يمنع التأكيد الآن: ").append(blk)
+        val vd = snapshot()?.optJSONObject("verdicts")?.optJSONObject(o.optString("market"))
+        if ((st == "WATCH" || st == "AWAITING_CONFIRMATION") && vd != null && !vd.isNull("score")) {
+            val gap = vd.optDouble("threshold") - vd.optDouble("score")
+            sb.append(String.format(Locale.US, "\nدرجة التوافق %.0f من %.0f", vd.optDouble("score"), vd.optDouble("threshold")))
+            if (gap > 0) sb.append(String.format(Locale.US, " (ينقصها %.0f)", gap))
+        }
+        val h1 = o.optString("h1"); val want = if (o.optString("side") == "buy") "up" else "down"
+        if (h1 == "up" || h1 == "down") sb.append(if (h1 == want) "\nمع اتجاه H1." else "\n⚠ عكس اتجاه H1: يحتاج درجة 85+ ونصف المخاطرة.")
+        if (o.optString("session").isNotEmpty() && o.optString("session") != "null") sb.append("\nالجلسة: ").append(o.optString("session"))
+        sb.append("\nرأي آلي للمعلومة فقط؛ القرار لك في MT5.")
+        return sb.toString()
+    }
+
+    private fun addAiButton(c: LinearLayout, o: JSONObject, opp: Boolean = false) {
+        val id = if (opp) "opp|" + o.optString("key") else o.optString("id").ifEmpty { o.optString("market") + o.optString("entry") }
         val out = tv(aiCache[id] ?: "", 12f, TEXT).apply { setPadding(0, dp(4), 0, 0); visibility = if (aiCache.containsKey(id)) View.VISIBLE else View.GONE }
         val btn = chip("🤖 تحليل AI (مجاني)", false) {}
         btn.setOnClickListener {
-            val t = localAnalysis(o)
+            val t = if (opp) localOppAnalysis(o) else localAnalysis(o)
             aiCache[id] = t
             out.text = t; out.visibility = View.VISIBLE
         }
@@ -679,6 +706,7 @@ class MainActivity : Activity() {
                 c.addView(tv("تسلسل التنبيهات: $names", 10f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
             }
             c.addView(tv("آخر تحديث " + fmt.format(Date(o.optLong("ts") * 1000)), 10f, MUTED))
+            addAiButton(c, o, true)
             if (st != "INVALIDATED" && st != "EXPIRED") c.addView(tv("فتح الشارت ◂", 13f, GREEN, true).apply {
                 background = shape(FIELD, 12, GREEN)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
