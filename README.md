@@ -883,3 +883,12 @@ profile keeps its M15 rule. **M1 / M3 is observation only** (reported as `m1_not
 `Confirmation TF: M5|M15`, and so do the app cards. Bug fixed on the way: the unified engine used to treat the last M5 bar's open + 15 min as the "M15 confirmation
 close", so a fresh M5 signal could wait ~10 minutes (or never be recorded); it now uses the real confirmation candle (`confirm_tf` / `confirm_bar_time`).
 Forex pairs other than GBPJPY now confirm on M5 (before: always M15); the forex score keeps its M15 context points.
+
+### Lifecycle audit fixes (20 Dec) - `test_lifecycle_scenarios.py` replays the event chains
+- Confirmed entry matching: the idea's anchor (sweep / zone extreme) is matched to the setup's stop within max(0.4%, 1.5x the trade's risk), nearest first; the other
+  open cards of the same idea are merged ("merged into the confirmed entry"). Before: an arbitrary open card was picked and its twin stayed ARMED.
+- SETUP INVALIDATED closes every open card of the idea and cancels the confirmed signal behind it in the unified engine (Trades / Office / Home agree).
+- The engine's own invalidation of a PENDING setup (M15 closed beyond the early exit) now closes the matching WATCH / ARMED cards (before: they stayed ARMED to the TTL).
+- Confirmed cards follow the trade: `valid` (entry window), `trade_state`; a trade closed by target / stop leaves the confirmed entries.
+- Stuck ideas say why: `blocked_by` / `blocked_kind` (TTL_EXPIRED, CONFIRMATION_CANDLE, CONFLUENCE, H1_BIAS, RR, MARKET_CLOSED, MANDATORY_MISSING, ...) on the card and
+  once per change in the log (`opportunity XAUUSD buy ... stays ARMED: H1_BIAS -> ...`). `tick()` expires idle ideas each scan.

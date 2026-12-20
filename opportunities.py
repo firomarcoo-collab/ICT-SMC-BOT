@@ -91,6 +91,32 @@ def is_dead(market, side, anchor, now=None):
         return False
 
 
+def _span(price, entry=None, sl=None):
+    """How far an alert's anchor (the sweep / zone extreme) may be from the confirmed setup's own levels (stop, early exit) and still be the SAME idea:
+    0.4% of the price, or 1.5x the trade's risk when that is wider (a gold stop is wider than 0.4% of the price on a quiet day, a JPY stop much narrower)."""
+    base = TOL * max(abs(price or 0), 1e-9)
+    try:
+        return max(base, 1.5 * abs(float(entry) - float(sl)))
+    except (TypeError, ValueError):
+        return base
+
+
+def _near(items, market, side, level, span, statuses=None):
+    """Open ideas of this market and side whose anchor lies within `span` of `level`, nearest first (newest first on a tie)."""
+    out = []
+    for k, it in items.items():
+        if it["market"] != market or it["side"] != side or it["status"] in FINAL:
+            continue
+        if statuses and it["status"] not in statuses:
+            continue
+        a = it.get("anchor")
+        if a is None or level is None:
+            out.append((0.0, -it.get("ts", 0), k))
+        elif abs(a - level) <= span:
+            out.append((abs(a - level), -it.get("ts", 0), k))
+    return [k for _, _, k in sorted(out)]
+
+
 def _find(items, market, side, anchor, tf=None):
     price = anchor
     for k, it in sorted(items.items(), key=lambda kv: -kv[1].get("ts", 0)):
@@ -134,6 +160,21 @@ def _prune(items, now):
             items.pop(k, None)
 
 
+def _close_invalidated(items, key, cls, now, why):
+    """INVALIDATED is final for the idea. A confirmed entry behind it is cancelled in the unified engine too (one truth for all screens)."""
+    it = items[key]
+    if it["status"] in FINAL and it["status"] == "INVALIDATED":
+        return
+    if it["status"] == "CONFIRMED_ENTRY" and it.get("uid"):
+        try:
+            import unified_engine
+            unified_engine.cancel_signal(it["uid"], why, now)
+        except Exception:                                          # noqa: BLE001
+            pass
+    it.update(status="INVALIDATED", ts=now, why=it.get("why") or why)
+    it.setdefault("history", []).append([cls, now])
+
+
 def observe(market, side, cls, anchor=None, zone=None, now=None, h1=None, tf="M15", digits=2):
     """One alert of the idea arrived. Creates or advances the opportunity (never backwards, never to CONFIRMED_ENTRY: only confirm() does that).
     An alert class ending in INVALIDATED ends the idea. Returns the opportunity key or None."""
@@ -144,15 +185,19 @@ def observe(market, side, cls, anchor=None, zone=None, now=None, h1=None, tf="M1
         items = _items(d)
         key = _find(items, market, side, anchor, tf)
         if cls.endswith("INVALIDATED"):
-            if key is None:                                        # never seen before: still recorded, so a later promotion of this idea is blocked
+            hit = _near(items, market, side, anchor, _span(anchor))              # every open card of this idea closes (also a confirmed entry)
+            if key and key not in hit:
+                hit.insert(0, key)
+            if not hit:                                            # never seen before: still recorded, so a later promotion of this idea is blocked
                 key = f"{market}|{side}|{anchor:.{digits}f}#inv{now}" if anchor is not None else f"{market}|{side}|{now}#inv"
-                items[key] = {"key": key, "market": market, "side": side, "status": "INVALIDATED", "anchor": anchor, "zone": zone, "tf": tf,
+                items[key] = {"key": key, "market": market, "side": side, "status": "WATCH", "anchor": anchor, "zone": zone, "tf": tf,
                               "h1": h1, "session": _session(now), "first": now, "ts": now, "history": [], "digits": digits}
-            items[key].update(status="INVALIDATED", ts=now, why=items[key].get("why") or "setup invalidated")
-            items[key].setdefault("history", []).append([cls, now])
+                hit = [key]
+            for k2 in hit:
+                _close_invalidated(items, k2, cls, now, "setup invalidated")
             _prune(items, now)
             _store(mod, d)
-            return key
+            return hit[0]
         stage = STAGE.get(cls, "AWAITING_CONFIRMATION")             # any other module signal is a candidate: waiting for the unified engine
         if key is None and is_dead(market, side, anchor, now):     # the idea was invalidated in this cycle: it is not re-opened by a late alert
             return None
@@ -190,10 +235,17 @@ def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=N
             invalidation = invalidation.get("level") if invalidation.get("level") is not None else invalidation.get("hard_sl")
         mod, d = _snap()
         items = _items(d)
-        key = _find(items, market, side, invalidation if invalidation is not None else sl)
-        if key is None:                                            # closest open idea of this market and side, whatever its anchor
-            open_ = [k for k, it in items.items() if it["market"] == market and it["side"] == side and it["status"] not in FINAL]
+        level = invalidation if invalidation is not None else sl
+        span = _span(level, entry, sl)
+        near = _near(items, market, side, level, span)             # the idea's anchor (sweep / zone extreme) lies near the setup's stop, not on it
+        key = near[0] if near else None
+        if key is None:                                            # nothing near: the newest open idea of this market and side
+            open_ = sorted((k for k, it in items.items() if it["market"] == market and it["side"] == side and it["status"] not in FINAL),
+                           key=lambda k: -items[k].get("ts", 0))
             key = open_[0] if open_ else None
+        for k2 in near:                                            # the same idea seen at other anchors: one confirmed card, not a confirmed + stuck ARMED pair
+            if k2 != key and items[k2]["status"] in ("WATCH", "AWAITING_CONFIRMATION"):
+                items[k2].update(status="EXPIRED", ts=now, why="merged into the confirmed entry")
         if key is None:
             key = f"{market}|{side}|{uid}"
             items[key] = {"key": key, "market": market, "side": side, "anchor": invalidation, "zone": None, "tf": "M15", "first": now, "history": [],
@@ -217,26 +269,54 @@ def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=N
         return None
 
 
+LIVE_STATES = ("CONFIRMED", "WARNING", "ACTIVE_BE", "TP1_HIT", "TP2_HIT")      # trade states that are still followed (the Trades > open list)
+
+
 def sync_unified(market, now=None):
-    """Follows the unified engine's own lifecycle for the confirmed entries of a market: a cancelled signal becomes INVALIDATED (and leaves the confirmed
-    entries), an expired one EXPIRED. Reads the unified state file; changes only this module's rows."""
+    """One truth for every screen: follows the unified engine's own lifecycle for this market.
+    - a confirmed signal that was cancelled / expired / closed (target, stop) leaves the confirmed entries (INVALIDATED / EXPIRED), and a confirmed row carries
+      `valid` (entry window still open) and `trade_state`, the same fields the Trades screen shows;
+    - a PENDING main setup the engine invalidated (a full M15 candle closed beyond its invalidation level before the confirmation, SETUP INVALIDATED) closes the
+      matching WATCH / ARMED cards, which used to stay ARMED until their TTL. Reads the unified state file; changes only this module's rows."""
     try:
         import unified_engine
         now = int(now or time.time())
         market = _canon(market)
-        act = unified_engine._load().get("active", {})
+        st = unified_engine._load()
+        act, life = st.get("active", {}), st.get("life", {})
         mod, d = _snap()
         items, changed = _items(d), False
         for it in items.values():
             if it["market"] != market or it["status"] != "CONFIRMED_ENTRY" or not it.get("uid"):
                 continue
             a = act.get(it["uid"])
-            if a and a.get("status") in ("CANCELLED", "INVALIDATED"):
+            if not a:
+                continue
+            state = (life.get(it["uid"]) or {}).get("state") or a.get("status")
+            valid = bool(a.get("expires") and now < a["expires"] and state in LIVE_STATES)
+            if it.get("trade_state") != state or it.get("valid") != valid:
+                it.update(trade_state=state, valid=valid)
+                changed = True
+            if a.get("status") in ("CANCELLED", "INVALIDATED") or state == "INVALIDATED":
                 it.update(status="INVALIDATED", ts=now, why="the confirmed signal was cancelled (invalidation closed against it or a module turned)")
                 changed = True
-            elif a and a.get("status") == "EXPIRED":
-                it.update(status="EXPIRED", ts=now)
+            elif a.get("status") == "EXPIRED" or state == "EXPIRED":
+                it.update(status="EXPIRED", ts=now, why="the signal's validity ended")
                 changed = True
+            elif state and state not in LIVE_STATES:                # target / stop reached: the trade is closed, not a confirmed entry any more
+                it.update(status="EXPIRED", ts=now, why=f"trade closed: {state}")
+                changed = True
+        main = (st.get("main") or {}).get(market)
+        seen = d.setdefault("opps_invalid_seen", [])
+        if main and main.get("id") in (st.get("invalid") or {}) and main["id"] not in seen:
+            level = main.get("early_exit") if main.get("early_exit") is not None else main.get("sl")
+            span = _span(level, main.get("entry"), main.get("sl"))
+            for k in _near(items, market, _side(main["side"]), level, span, ("WATCH", "AWAITING_CONFIRMATION")):
+                _close_invalidated(items, k, "SETUP_INVALIDATED", now, str(st["invalid"][main["id"]]))
+                changed = True
+            seen.append(main["id"])
+            del seen[:-50]
+            changed = True
         if changed:
             _prune(items, now)
             _store(mod, d)
@@ -244,6 +324,66 @@ def sync_unified(market, now=None):
     except Exception:                                              # noqa: BLE001
         return False
 
+
+KINDS = (("market closed", "MARKET_CLOSED"), ("invalidated", "INVALIDATED"), ("expired", "TTL_EXPIRED"), ("feed", "FEED_LATE"),
+         ("counter-h1", "H1_BIAS"), ("countertrend", "H1_BIAS"), ("h1", "H1_BIAS"), ("h4", "H1_BIAS"),
+         ("r:r", "RR"), ("reward", "RR"), ("net rr", "RR"), ("score", "CONFLUENCE"), ("points", "CONFLUENCE"),
+         ("confirmation candle", "CONFIRMATION_CANDLE"), ("doji", "CONFIRMATION_CANDLE"), ("correlat", "CORRELATION"),
+         ("mandatory", "MANDATORY_MISSING"), ("no live signal", "NO_MAIN_SIGNAL"), ("module", "MODULES"), ("pulse", "MODULES"))
+
+
+def reason_kind(text):
+    """The family of a refusal reason (for the log and the app): TTL_EXPIRED, CONFIRMATION_CANDLE, CONFLUENCE, H1_BIAS, RR, MARKET_CLOSED, ..."""
+    t = str(text).lower()
+    for needle, kind in KINDS:
+        if needle in t:
+            return kind
+    return "OTHER"
+
+
+def note_decision(market, now=None, logger=None):
+    """Copies the unified engine's latest refusal into the WATCH / ARMED cards of this market so a stuck idea says WHY (and the log prints it once per change):
+    blocked_by = the first reason, blocked_kind = its family. A confirmed decision clears it. Never raises; returns the kind or None."""
+    try:
+        import unified_engine
+        now = int(now or time.time())
+        market = _canon(market)
+        dec = (unified_engine._load().get("decision") or {}).get(market)
+        if not dec:
+            return None
+        mod, d = _snap()
+        items, changed, kind = _items(d), False, None
+        reasons = dec.get("reasons") or []
+        text = str(reasons[0]) if reasons else ""
+        if str(dec.get("decision", "")).startswith("CONFIRMED"):
+            text = ""
+        kind = reason_kind(text) if text else None
+        for it in items.values():
+            if it["market"] != market or it["status"] not in ("WATCH", "AWAITING_CONFIRMATION"):
+                continue
+            if it.get("blocked_kind") != kind or it.get("blocked_by") != (text[:200] or None):
+                if logger and text:
+                    logger.info("opportunity %s %s %s stays %s: %s -> %s", market, it["side"], it.get("anchor"), LABEL[it["status"]], kind, text[:160])
+                it.update(blocked_by=text[:200] or None, blocked_kind=kind, blocked_ts=now, score=(dec.get("score") if text else it.get("score")))
+                changed = True
+        if changed:
+            _store(mod, d)
+        return kind
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
+def tick(now=None):
+    """Housekeeping once per scan: expired cards leave WATCH / ARMED even when no new alert arrives (the app reads the file, so it must not show a dead idea)."""
+    try:
+        now = int(now or time.time())
+        mod, d = _snap()
+        before = {k: it["status"] for k, it in _items(d).items()}
+        _prune(_items(d), now)
+        if before != {k: it["status"] for k, it in _items(d).items()} or len(before) != len(_items(d)):
+            _store(mod, d)
+    except Exception:                                              # noqa: BLE001
+        pass
 
 
 def rows(now=None):

@@ -1717,6 +1717,13 @@ def run():
                         unified_engine.FEED_LAG[mkt] = feed_lag_sec(name)
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,
                                                         gate=analysis_gate(name, now_ts, offsets) if trade_analysis.enabled() else None)
+                        try:                                         # a stuck WATCH / ARMED idea says why (TTL, candle, score, H1, R:R ...), also in the log
+                            import opportunities
+                            opportunities.sync_unified(mkt, now_ts)
+                            opportunities.note_decision(mkt, now_ts, log)
+                            opportunities.tick(now_ts)
+                        except Exception as e:                       # noqa: BLE001
+                            log.info("opportunity bookkeeping skipped for %s: %s", mkt, e)
                         gw = unified_engine.gold_watch(mkt, now_ts) if not lagging else None
                         if gw:                                       # closer gold watch: analysis with tone and notification, never an entry
                             print(f"[{stamp} unified] {mkt}: WATCH update", flush=True)

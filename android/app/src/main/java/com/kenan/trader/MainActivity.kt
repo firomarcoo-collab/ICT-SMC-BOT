@@ -638,6 +638,16 @@ class MainActivity : Activity() {
             if (!o.isNull("score") && st == "CONFIRMED_ENTRY") meta.add("ثقة " + Math.round(o.optDouble("score")) + "/100")
             if (st == "CONFIRMED_ENTRY" && o.optString("confirm_tf").isNotEmpty() && o.optString("confirm_tf") != "null") meta.add("Confirmation TF: " + o.optString("confirm_tf"))
             c.addView(tv(meta.joinToString("  |  "), 12f, MUTED))
+            val blk = o.optString("blocked_by")
+            if ((st == "WATCH" || st == "AWAITING_CONFIRMATION") && blk.isNotEmpty() && blk != "null") {
+                val kindAr = when (o.optString("blocked_kind")) {
+                    "TTL_EXPIRED" -> "انتهت مهلة التأكيد"; "CONFIRMATION_CANDLE" -> "شمعة التأكيد"; "CONFLUENCE" -> "درجة التوافق"; "H1_BIAS" -> "اتجاه H1"
+                    "RR" -> "نسبة R:R"; "MARKET_CLOSED" -> "السوق مغلق"; "MANDATORY_MISSING" -> "شرط أساسي ناقص"; "NO_MAIN_SIGNAL" -> "لا إشارة أساسية بعد"
+                    "CORRELATION" -> "ارتباط مع صفقة أخرى"; "FEED_LATE" -> "تأخر البيانات"; "MODULES" -> "اختلاف الاستراتيجيات"; else -> "شرط ناقص"
+                }
+                c.addView(tv("لم تتأكد بعد ($kindAr): " + blk, 11f, GOLD).apply { setPadding(0, dp(4), 0, 0) })
+            }
+            if (st == "CONFIRMED_ENTRY" && o.has("valid") && !o.optBoolean("valid")) c.addView(tv("انتهت مهلة الدخول: تابع إدارة الصفقة فقط ولا تدخل الآن.", 12f, RED, true).apply { setPadding(0, dp(4), 0, 0) })
             if (st == "CONFIRMED_ENTRY" && counter) c.addView(badge("⚠ عكس H1 - مخاطرة مخفّفة (نصف المخاطرة)", RED, ONACC).apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, 0) })
             if (st != "CONFIRMED_ENTRY" && st != "INVALIDATED" && st != "EXPIRED") {
                 val vd = snapshot()?.optJSONObject("verdicts")?.optJSONObject(o.optString("market"))

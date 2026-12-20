@@ -1303,6 +1303,24 @@ def check_active(market, last_m15, now_ts):
     return out
 
 
+def cancel_signal(uid, why, now_ts=None):
+    """The idea behind a confirmed signal was invalidated (SETUP INVALIDATED): the signal leaves the open trades too, so the Trades, Office and Home screens
+    agree with the Opportunities list. Same effect as check_active's cancellation, without a second alert. Returns True when something changed."""
+    try:
+        now_ts = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
+        d = _load()
+        a = d["active"].get(uid)
+        if not a or a.get("status") != "ACTIVE":
+            return False
+        a["status"] = "CANCELLED"
+        lifecycle.move(d["life"], uid, "INVALIDATED", now_ts, why)
+        d["cooldown"][a["market"]] = now_ts
+        _save(d)
+        return True
+    except Exception:                                              # noqa: BLE001
+        return False
+
+
 def mark_break_even(ref, now_ts=None):
     """TP1 was reached and the stop was moved to break-even (by the user): CONFIRMED / WARNING -> ACTIVE_BE. Once; returns True when applied."""
     try:
