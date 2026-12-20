@@ -110,12 +110,15 @@ def session_label(ts):
     return "Off"
 
 
-def fvg_scan(bars, lookback=60):
+def fvg_scan(bars, lookback=60, min_atr=None):
     """3-candle fair value gaps in the last `lookback` closed bars. Bullish gap: low[i+1] > high[i-1]; bearish: high[i+1] < low[i-1].
     Each gap: dict(side 'buy'|'sell', lo, hi, ce (the 50% line), index, state 'open' | 'mitigated' (price traded into the CE) | 'inverted' (a candle BODY closed
     through the whole gap -> an IFVG, which now acts in the opposite direction), ifvg_side). Newest first."""
     out = []
     try:
+        import indicators_quant as _q
+        atr = _q.atr14(bars) or 0.0
+        floor = atr * (float(os.environ.get("FVG_MIN_ATR") or 0.15) if min_atr is None else min_atr)       # a gap of a few cents is noise, not an imbalance
         n = len(bars)
         start = max(1, n - lookback)
         for i in range(start, n - 1):
@@ -125,6 +128,8 @@ def fvg_scan(bars, lookback=60):
             elif float(c["high"]) < float(a["low"]):
                 side, lo, hi = "sell", float(c["high"]), float(a["low"])
             else:
+                continue
+            if hi - lo < floor:
                 continue
             ce = (lo + hi) / 2
             state = "open"
