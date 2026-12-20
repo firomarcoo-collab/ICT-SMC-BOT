@@ -86,15 +86,15 @@ def test_stuck_armed_idea_reports_the_blocking_rule(monkeypatch, snap, caplog):
     vote_all(h1="down")
     main(setup=dict(SETUP, trends={"h4": "up", "h1": "down", "m15": "up", "fib_leg": "up"}, confirm_tf="M5", confirm_bar_time=NOW - 400), at=NOW - 60)
     ue.run_market("XAUUSD", NOW + 10)
-    assert op.note_decision("XAUUSD", NOW + 10) == "H1_BIAS" and "counter-H1" in rows(snap)[0]["blocked_by"]
+    assert op.note_decision("XAUUSD", NOW + 10) == "COUNTER_H1_GATED" and "counter-H1" in rows(snap)[0]["blocked_by"]
 
 
 def test_reason_families():
     k = op.reason_kind
     assert k("confirmation expired: the M5 confirmation candle closed 900s ago") == "TTL_EXPIRED"
-    assert k("the confirmation candle is too old (M5)") == "CONFIRMATION_CANDLE"
-    assert k("score 60 below the threshold 75") == "CONFLUENCE" and k("net R:R 1.2 is below 2.0") == "RR"
-    assert k("mandatory condition missing: retest") == "MANDATORY_MISSING" and k("counter-H1 needs a score of 85") == "H1_BIAS"
+    assert k("the confirmation candle is too old (M5)") == "NO_CONFIRM_CANDLE"
+    assert k("score 60 below the threshold 75") == "LOW_SCORE" and k("net R:R 1.2 is below 2.0") == "LOW_RR"
+    assert k("mandatory condition missing: retest") == "MANDATORY_MISSING" and k("counter-H1 needs a score of 85") == "COUNTER_H1_GATED"
     assert k("market closed (weekend)") == "MARKET_CLOSED"
 
 

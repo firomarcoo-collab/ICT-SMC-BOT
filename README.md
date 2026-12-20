@@ -892,3 +892,6 @@ Forex pairs other than GBPJPY now confirm on M5 (before: always M15); the forex 
 - Confirmed cards follow the trade: `valid` (entry window), `trade_state`; a trade closed by target / stop leaves the confirmed entries.
 - Stuck ideas say why: `blocked_by` / `blocked_kind` (TTL_EXPIRED, CONFIRMATION_CANDLE, CONFLUENCE, H1_BIAS, RR, MARKET_CLOSED, MANDATORY_MISSING, ...) on the card and
   once per change in the log (`opportunity XAUUSD buy ... stays ARMED: H1_BIAS -> ...`). `tick()` expires idle ideas each scan.
+
+### Deterministic upgrade (20 Dec 2026)
+Audit log of refusal reasons (`opportunity_audit.jsonl`), adaptive 300 s / 60 s scanning, extra skills in `strategy_skills.py`, Investing.com news layer with safe fallback, replay test `test_correlator_replay.py`. See PROJECT_STATUS.md for what is unverified.

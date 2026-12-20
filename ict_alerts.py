@@ -1640,7 +1640,7 @@ def run():
         if use_news and now_ts - news_fetched > 3600:
             news_fetched = now_ts
             try:
-                opts["news"] = extras.fetch_news()
+                opts["news"] = extras.fetch_news_combined()
                 opts["news_ok_ts"], opts["news_error"] = now_ts, None
             except Exception as e:
                 news_fetched = now_ts - 3000      # a failed download is retried in 10 minutes, not an hour
@@ -1682,10 +1682,18 @@ def run():
         if _gn:
             print(f"[{stamp} daily guard] limit reached", flush=True)
             notify(_gn, alert=True)
-        if use_selective and now_ts % 300 < 180:  # first 3 minutes of each M5 candle
-            bucket = now_ts // 300
+        _fast = set()
+        if use_selective:
+            try:                                                     # adaptive cadence: 300 s idle, 60 s for WATCH / ARMED / near-trigger markets (capped)
+                import opportunities
+                _fast = opportunities.fast_markets(names, now_ts)
+            except Exception as e:                                   # noqa: BLE001
+                log.info("adaptive cadence skipped: %s", e)
+        if use_selective and (now_ts % 300 < 180 or _fast):  # first 3 minutes of each M5 candle, plus every minute for the fast markets
             for name in names:
-                if last_bucket.get(("sel", name)) == bucket:
+                import opportunities
+                _due, bucket = opportunities.scan_due(name, now_ts, markets.canonical(name) in _fast)
+                if not _due or last_bucket.get(("sel", name)) == bucket:
                     continue
                 try:
                     status, alert, lagging = selective_scan(

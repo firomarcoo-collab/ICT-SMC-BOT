@@ -1012,6 +1012,11 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         if res["decision"].startswith("CONFIRMED") and res["id"] in d["sent"]:
             st_ = d.setdefault("stats", {})
             st_["duplicates_blocked"] = st_.get("duplicates_blocked", 0) + 1       # the same confirmation is not sent twice
+            try:
+                import opportunities
+                opportunities.audit("DUPLICATE_SUPPRESSED", market, res.get("side"), f"CONFIRMED {res['id']} already sent in this cycle", now_ts)
+            except Exception:                                      # noqa: BLE001
+                pass
         if res["decision"].startswith("CONFIRMED") and res["id"] not in d["sent"]:
             if not fresh:
                 d["decision"][market]["decision"] = "WAIT"

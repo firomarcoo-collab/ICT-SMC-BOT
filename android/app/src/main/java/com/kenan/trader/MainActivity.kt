@@ -668,9 +668,10 @@ class MainActivity : Activity() {
             val blk = o.optString("blocked_by")
             if ((st == "WATCH" || st == "AWAITING_CONFIRMATION") && blk.isNotEmpty() && blk != "null") {
                 val kindAr = when (o.optString("blocked_kind")) {
-                    "TTL_EXPIRED" -> "انتهت مهلة التأكيد"; "CONFIRMATION_CANDLE" -> "شمعة التأكيد"; "CONFLUENCE" -> "درجة التوافق"; "H1_BIAS" -> "اتجاه H1"
-                    "RR" -> "نسبة R:R"; "MARKET_CLOSED" -> "السوق مغلق"; "MANDATORY_MISSING" -> "شرط أساسي ناقص"; "NO_MAIN_SIGNAL" -> "لا إشارة أساسية بعد"
-                    "CORRELATION" -> "ارتباط مع صفقة أخرى"; "FEED_LATE" -> "تأخر البيانات"; "MODULES" -> "اختلاف الاستراتيجيات"; else -> "شرط ناقص"
+                    "TTL_EXPIRED" -> "انتهت مهلة التأكيد"; "NO_CONFIRM_CANDLE" -> "شمعة التأكيد"; "LOW_SCORE" -> "درجة التوافق"; "COUNTER_H1_GATED" -> "عكس H1 لم يستوفِ شروطه"
+                    "LOW_RR" -> "نسبة R:R"; "MARKET_CLOSED" -> "السوق مغلق"; "MANDATORY_MISSING" -> "شرط أساسي ناقص"; "NO_MAIN_SIGNAL" -> "لا إشارة أساسية بعد"
+                    "CORRELATION" -> "ارتباط مع صفقة أخرى"; "FEED_LATE" -> "تأخر البيانات"; "MODULES" -> "اختلاف الاستراتيجيات"; "NEWS_BLOCK" -> "خبر عالي التأثير قريب"
+                    "INVALIDATION_MISMATCH" -> "عدم تطابق مستوى الإبطال"; "INVALIDATED" -> "أُبطلت"; else -> "شرط ناقص"
                 }
                 c.addView(tv("لم تتأكد بعد ($kindAr): " + blk, 11f, GOLD).apply { setPadding(0, dp(4), 0, 0) })
             }

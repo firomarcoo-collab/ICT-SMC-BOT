@@ -91,3 +91,167 @@ def counter_trend_problems(main, now_ts, h4_opposes=False):
         out.append(f"retest in the wrong half of the leg ({d['zone']}): a {str(main.get('side')).upper()} needs "
                    f"{'discount' if str(main.get('side')).lower() == 'buy' else 'premium'}")
     return out
+
+
+# ===================================================================================================================== deterministic skills (alerts only)
+# Everything below is pure Python, reads CLOSED candles only (bars[-1] is the last closed one), never raises and never invents a value: a missing fact is None.
+SESSIONS_UTC = (("Asia", 0, 7), ("London", 7, 12), ("Overlap", 12, 16), ("NY", 16, 21))     # approximate winter hours; Overlap = London + New York
+
+
+def session_label(ts):
+    """Asia / London / Overlap (London+NY) / NY, or 'Off' (21:00-24:00 UTC). Used as a label and as an input of the AI package."""
+    try:
+        h = (int(ts) % 86400) // 3600
+        for name, a, b in SESSIONS_UTC:
+            if a <= h < b:
+                return name
+    except (TypeError, ValueError):
+        pass
+    return "Off"
+
+
+def fvg_scan(bars, lookback=60):
+    """3-candle fair value gaps in the last `lookback` closed bars. Bullish gap: low[i+1] > high[i-1]; bearish: high[i+1] < low[i-1].
+    Each gap: dict(side 'buy'|'sell', lo, hi, ce (the 50% line), index, state 'open' | 'mitigated' (price traded into the CE) | 'inverted' (a candle BODY closed
+    through the whole gap -> an IFVG, which now acts in the opposite direction), ifvg_side). Newest first."""
+    out = []
+    try:
+        n = len(bars)
+        start = max(1, n - lookback)
+        for i in range(start, n - 1):
+            a, c = bars[i - 1], bars[i + 1]
+            if float(c["low"]) > float(a["high"]):
+                side, lo, hi = "buy", float(a["high"]), float(c["low"])
+            elif float(c["high"]) < float(a["low"]):
+                side, lo, hi = "sell", float(c["high"]), float(a["low"])
+            else:
+                continue
+            ce = (lo + hi) / 2
+            state = "open"
+            for b in bars[i + 2:]:
+                cl = float(b["close"])
+                if (side == "buy" and cl < lo) or (side == "sell" and cl > hi):
+                    state = "inverted"
+                    break
+                if (side == "buy" and float(b["low"]) <= ce) or (side == "sell" and float(b["high"]) >= ce):
+                    state = "mitigated"
+            out.append({"side": side, "lo": lo, "hi": hi, "ce": ce, "index": i, "state": state,
+                        "ifvg_side": ("sell" if side == "buy" else "buy") if state == "inverted" else None})
+    except (KeyError, TypeError, ValueError):
+        return []
+    return out[::-1]
+
+
+def structure_view(bars):
+    """BOS / CHoCH (= MSS) of the last closed candle, from chart_structure. None when there is not enough structure."""
+    try:
+        import chart_structure
+        s = chart_structure.structure(bars)
+        if not s:
+            return None
+        return dict(s, mss=s["event"] == "CHoCH")
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
+def classical_view(bars, side=None, entry=None):
+    """Classical school: support / resistance pools, a trendline through the last two swing lows (rising) or highs (falling) with its channel width, and a
+    false breakout on the last closed candle (wick beyond the latest swing, body back inside). Missing data -> empty parts."""
+    out = {"levels": [], "trendline": None, "false_breakout": None}
+    try:
+        import chart_structure
+        import indicators_quant as q
+        atr = q.atr14(bars)
+        out["levels"] = [{"price": l["price"], "kind": l["kind"], "strength": l["strength"]} for l in chart_structure.liquidity_levels(bars, atr)]
+        pv = [p for p in chart_structure.zigzag(bars, atr) if p["confirmed"]]
+        lows, highs = [p for p in pv if p["kind"] == "low"], [p for p in pv if p["kind"] == "high"]
+        for pts, kind in ((lows, "support"), (highs, "resistance")):
+            if len(pts) >= 2 and pts[-1]["i"] != pts[-2]["i"]:
+                a, b = pts[-2], pts[-1]
+                slope = (b["price"] - a["price"]) / (b["i"] - a["i"])
+                at_now = b["price"] + slope * (len(bars) - 1 - b["i"])
+                other = highs if kind == "support" else lows
+                width = None
+                if other:
+                    o = other[-1]
+                    width = abs(o["price"] - (a["price"] + slope * (o["i"] - a["i"])))
+                if out["trendline"] is None or kind == ("support" if slope > 0 else "resistance"):
+                    out["trendline"] = {"kind": kind, "slope": slope, "now": at_now, "channel_width": width, "direction": "up" if slope > 0 else "down"}
+        last = bars[-1]
+        for p in reversed(pv[:-1] if pv and pv[-1]["i"] >= len(bars) - 1 else pv):
+            if p["i"] >= len(bars) - 1:
+                continue
+            hi, lo, cl, op = float(last["high"]), float(last["low"]), float(last["close"]), float(last["open"])
+            if p["kind"] == "high" and hi > p["price"] and cl < p["price"] and max(cl, op) < p["price"]:
+                out["false_breakout"] = {"type": "bull_trap", "level": p["price"], "favours": "sell"}
+            elif p["kind"] == "low" and lo < p["price"] and cl > p["price"] and min(cl, op) > p["price"]:
+                out["false_breakout"] = {"type": "bear_trap", "level": p["price"], "favours": "buy"}
+            break
+    except Exception:                                              # noqa: BLE001
+        pass
+    return out
+
+
+def rsi_state(bars, side=None):
+    """RSI(14) on the confirmation candle: value, zone (overbought >= 70 / oversold <= 30 / neutral), divergence, and whether it SUPPORTS or OPPOSES the side
+    (a buy into overbought, or against a bearish divergence, opposes)."""
+    try:
+        import indicators_quant as q
+        r = q.rsi([float(b["close"]) for b in bars])
+        v = r[-1] if r else None
+        if v is None:
+            return None
+        zone = "overbought" if v >= 70 else "oversold" if v <= 30 else "neutral"
+        div = q.rsi_divergence(bars)
+        d = div["type"] if div else None
+        verdict = None
+        if side:
+            bad = (side == "buy" and (zone == "overbought" or d == "bearish")) or (side == "sell" and (zone == "oversold" or d == "bullish"))
+            good = (side == "buy" and (zone == "oversold" or d == "bullish")) or (side == "sell" and (zone == "overbought" or d == "bearish"))
+            verdict = "opposes" if bad else "supports" if good else "neutral"
+        return {"value": round(v, 1), "zone": zone, "divergence": d, "verdict": verdict}
+    except Exception:                                              # noqa: BLE001
+        return None
+
+
+def practical_rr(entry, sl, tp):
+    """Practical R:R = distance to the target over the stop distance (None when a number is missing). The practical floor is MIN_PRACTICAL_RR (1.5)."""
+    try:
+        risk = abs(float(entry) - float(sl))
+        return abs(float(tp) - float(entry)) / risk if risk else None
+    except (TypeError, ValueError):
+        return None
+
+
+MIN_PRACTICAL_RR = 1.5
+
+
+def confluence_verdict(score, counter_trend, rr, news_blocked=False, h4_opposes=False):
+    """The unified rule in one place: Aligned >= 75, Counter-Trend >= 85 (90 when H4 also opposes) with the warning, practical R:R >= 1.5.
+    Returns (ok, [codes]) with codes from LOW_SCORE / COUNTER_H1_GATED / LOW_RR / NEWS_BLOCK."""
+    codes = []
+    need = counter_trend_need(h4_opposes) if counter_trend else int(os.environ.get("CONFIRM_MIN_SCORE") or 75)
+    if score is None or score < need:
+        codes.append("COUNTER_H1_GATED" if counter_trend else "LOW_SCORE")
+    if rr is None or rr < MIN_PRACTICAL_RR:
+        codes.append("LOW_RR")
+    if news_blocked:
+        codes.append("NEWS_BLOCK")
+    return (not codes), codes
+
+
+COUNTER_WARNING_AR = "عكس H1 - مخاطرة مخفّفة"
+
+
+def ai_input_package(market, side, bars, now_ts, entry=None, sl=None, tp=None, score=None, counter_trend=False, news=None):
+    """The free local AI's input: everything the engine, the indicators and the skills measured, as one plain dict. A missing part is None, never invented.
+    ai_review turns it into a verdict; with no network and no key it still answers (status 'local')."""
+    side = side if side in ("buy", "sell") else None
+    gaps = fvg_scan(bars) if bars else []
+    return {
+        "market": market, "side": side, "session": session_label(now_ts), "score": score, "counter_trend": bool(counter_trend),
+        "warning": COUNTER_WARNING_AR if counter_trend else "",
+        "rr": practical_rr(entry, sl, tp), "structure": structure_view(bars) if bars else None,
+        "fvg": [g for g in gaps if g["state"] != "mitigated"][:3], "classical": classical_view(bars, side, entry) if bars else None,
+        "rsi": rsi_state(bars, side) if bars else None, "news": news, "status": "local",
+    }

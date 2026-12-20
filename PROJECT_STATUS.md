@@ -295,3 +295,11 @@ opportunities.py + hooks in ict_alerts (alert_classes loop, IFVG loop, unified c
 ## Counter-H1 path + lifecycle hardening
 Added `strategy_skills.py`, counter-H1 CONFIRMED in `unified_engine._decide`, dead-cycle gate, broker-suffix normalisation, app tags (مع/عكس H1, score, ARMED).
 Not tested on live data or a phone; no performance claim. Full suite 872 tests.
+
+## 20 Dec 2026 - deterministic upgrade
+- Audit log `opportunity_audit.jsonl` (env OPP_AUDIT_FILE): codes TTL_EXPIRED, NO_CONFIRM_CANDLE, LOW_SCORE, COUNTER_H1_GATED, INVALIDATION_MISMATCH, MARKET_CLOSED, DUPLICATE_SUPPRESSED (also LOW_RR, NEWS_BLOCK, ...). The app shows the same codes on the opportunity cards.
+- Adaptive cadence (`opportunities.fast_markets` / `scan_due`): 300 s idle, 60 s for markets with WATCH/ARMED or a near-trigger score (FAST_MAX=4, FAST_HOLD_S=1800, FAST_NEAR_SCORE=60), closed markets never fast.
+- `strategy_skills.py`: fvg_scan (CE, IFVG), session_label, structure_view (BOS/CHoCH/MSS), classical_view (S/R, trendline/channel, false breakout), rsi_state, practical_rr (floor 1.5), confluence_verdict (aligned 75, counter 85/90 + warning), ai_input_package.
+- News: `extras.fetch_news_combined` = Investing.com (cache, 8 s timeout) + the old JSON calendar; either one failing leaves the other. NOT VERIFIED against the live Investing page (not reachable from the build sandbox); set INVESTING_TZ_OFFSET_H if the page clock is not UTC.
+- Test: `test_correlator_replay.py`. Full suite: 915 passed.
+- Not done / unverified: nothing measured on live data or a phone; the ai_input_package is built but the existing rule-based `ai_review` still produces the verdict (not yet fed by the package); the unified engine's own R:R floor stays 2.0 (the 1.5 floor is in confluence_verdict only).

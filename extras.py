@@ -109,6 +109,84 @@ def fetch_news():
         return parse_news(json.loads(resp.read().decode()))
 
 
+INVESTING_URL = "https://sa.investing.com/economic-calendar"
+INVESTING_CACHE = "investing_news_cache.json"
+INVESTING_TIMEOUT = 8                     # hard limit in seconds: a blocked or slow site never stalls the bot
+_INV_CUR = {"USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD", "CNY"}
+
+
+def parse_investing(html, tz_offset_h=0.0):
+    """High-impact (3 bulls) rows of the Investing.com calendar page -> [{'ts','title','currency'}]. The row layout
+    (tr.js-event-item with data-event-datetime, td.sentiment data-img_key=bull3, td.flagCur) is NOT verified against the live page from the build
+    sandbox, so anything that does not match is skipped and an empty list is a normal result (the caller then falls back). tz_offset_h = the
+    page's clock minus UTC (env INVESTING_TZ_OFFSET_H)."""
+    import re
+    out = []
+    for row in re.findall(r"<tr[^>]*js-event-item[^>]*>.*?</tr>", html or "", flags=re.S):
+        try:
+            m = re.search(r'data-event-datetime="(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})"', row)
+            if not m or "bull3" not in row:
+                continue
+            y, mo, d, h, mi, se = map(int, m.groups())
+            ts = int(datetime(y, mo, d, h, mi, se, tzinfo=timezone.utc).timestamp() - tz_offset_h * 3600)
+            cur = next((c for c in re.findall(r"\b([A-Z]{3})\b", re.sub(r"<[^>]+>", " ", row)) if c in _INV_CUR), "")
+            t = re.search(r'class="[^"]*event[^"]*"[^>]*>\s*<a[^>]*>(.*?)</a>', row, flags=re.S)
+            title = re.sub(r"<[^>]+>|\s+", " ", t.group(1)).strip() if t else "High-impact event"
+            if cur:
+                out.append({"ts": ts, "title": title, "currency": cur})
+        except Exception:                                          # noqa: BLE001
+            continue
+    return out
+
+
+def fetch_investing(now_ts=None, cache_path=None, max_age=3600):
+    """Investing.com events with a cache file and a hard timeout. A fresh cache (< max_age) is used without a request; a failed request returns the stale
+    cache, and no cache returns []. Never raises."""
+    now_ts = now_ts or int(datetime.now(timezone.utc).timestamp())
+    path = cache_path or os.environ.get("INVESTING_CACHE_FILE") or INVESTING_CACHE
+    cached = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            cached = json.load(f)
+        if now_ts - cached.get("fetched", 0) < max_age:
+            return cached.get("events", [])
+    except Exception:                                              # noqa: BLE001
+        cached = None
+    try:
+        req = urllib.request.Request(INVESTING_URL, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"})
+        with urllib.request.urlopen(req, timeout=INVESTING_TIMEOUT) as resp:
+            html = resp.read(2_000_000).decode("utf-8", "replace")
+        ev = parse_investing(html, float(os.environ.get("INVESTING_TZ_OFFSET_H") or 0))
+        if ev:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"fetched": now_ts, "events": ev}, f)
+            return ev
+    except Exception:                                              # noqa: BLE001
+        pass
+    return cached.get("events", []) if cached else []
+
+
+def fetch_news_combined():
+    """The calendar the bot uses: the Investing.com events (cached, hard timeout) UNIONED with the existing JSON calendar. Either source failing
+    (blocked, offline) leaves the other; both failing raises like fetch_news, so news_status reports MISSING instead of 'no news'."""
+    events, errors = [], []
+    try:
+        events += fetch_news()
+    except Exception as e:                                         # noqa: BLE001
+        errors.append(str(e)[:60])
+    inv = fetch_investing()
+    events += inv
+    if not events and errors:
+        raise RuntimeError("; ".join(errors) + "; investing: empty")
+    seen, out = set(), []
+    for e in sorted(events, key=lambda e: e["ts"]):                # the same event from both sources (same currency within 5 min) counts once
+        k = (e["currency"], e["ts"] // 300)
+        if k not in seen:
+            seen.add(k)
+            out.append(e)
+    return out
+
+
 def news_status(ok_ts, error, now_ts, enabled=True, stale_after=6 * 3600):
     """(state, text) for the calendar data: 'off', 'unavailable' (never loaded), 'stale' (last good load older than
     stale_after, or the latest refresh failed) or 'ok'. An unknown calendar is never reported as 'no news'."""

@@ -200,6 +200,7 @@ def observe(market, side, cls, anchor=None, zone=None, now=None, h1=None, tf="M1
             return hit[0]
         stage = STAGE.get(cls, "AWAITING_CONFIRMATION")             # any other module signal is a candidate: waiting for the unified engine
         if key is None and is_dead(market, side, anchor, now):     # the idea was invalidated in this cycle: it is not re-opened by a late alert
+            audit("DUPLICATE_SUPPRESSED", market, side, f"{cls} after INVALIDATED (same cycle)", now)
             return None
         if key is None:
             key = f"{market}|{side}|{anchor:.{digits}f}" if anchor is not None else f"{market}|{side}|{now}"
@@ -246,7 +247,9 @@ def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=N
         for k2 in near:                                            # the same idea seen at other anchors: one confirmed card, not a confirmed + stuck ARMED pair
             if k2 != key and items[k2]["status"] in ("WATCH", "AWAITING_CONFIRMATION"):
                 items[k2].update(status="EXPIRED", ts=now, why="merged into the confirmed entry")
+                audit("DUPLICATE_SUPPRESSED", market, side, f"card {k2} merged into the confirmed entry", now)
         if key is None:
+            audit("INVALIDATION_MISMATCH", market, side, f"confirmed {uid} matched no open idea (stop/invalidation {level}); a new card was created", now)
             key = f"{market}|{side}|{uid}"
             items[key] = {"key": key, "market": market, "side": side, "anchor": invalidation, "zone": None, "tf": "M15", "first": now, "history": [],
                           "digits": digits, "session": _session(now)}
@@ -325,20 +328,36 @@ def sync_unified(market, now=None):
         return False
 
 
-KINDS = (("market closed", "MARKET_CLOSED"), ("invalidated", "INVALIDATED"), ("expired", "TTL_EXPIRED"), ("feed", "FEED_LATE"),
-         ("counter-h1", "H1_BIAS"), ("countertrend", "H1_BIAS"), ("h1", "H1_BIAS"), ("h4", "H1_BIAS"),
-         ("r:r", "RR"), ("reward", "RR"), ("net rr", "RR"), ("score", "CONFLUENCE"), ("points", "CONFLUENCE"),
-         ("confirmation candle", "CONFIRMATION_CANDLE"), ("doji", "CONFIRMATION_CANDLE"), ("correlat", "CORRELATION"),
-         ("mandatory", "MANDATORY_MISSING"), ("no live signal", "NO_MAIN_SIGNAL"), ("module", "MODULES"), ("pulse", "MODULES"))
+KINDS = (("market closed", "MARKET_CLOSED"), ("news", "NEWS_BLOCK"), ("invalidation", "INVALIDATION_MISMATCH"), ("invalidated", "INVALIDATED"),
+         ("expired", "TTL_EXPIRED"), ("feed", "FEED_LATE"),
+         ("counter-h1", "COUNTER_H1_GATED"), ("countertrend", "COUNTER_H1_GATED"), ("h1", "COUNTER_H1_GATED"), ("h4", "COUNTER_H1_GATED"),
+         ("r:r", "LOW_RR"), ("reward", "LOW_RR"), ("net rr", "LOW_RR"), ("score", "LOW_SCORE"), ("points", "LOW_SCORE"),
+         ("confirmation candle", "NO_CONFIRM_CANDLE"), ("doji", "NO_CONFIRM_CANDLE"), ("not bullish", "NO_CONFIRM_CANDLE"), ("not bearish", "NO_CONFIRM_CANDLE"),
+         ("correlat", "CORRELATION"), ("mandatory", "MANDATORY_MISSING"), ("no live signal", "NO_MAIN_SIGNAL"),
+         ("module", "MODULES"), ("pulse", "MODULES"))
+CODES = ("TTL_EXPIRED", "NO_CONFIRM_CANDLE", "LOW_SCORE", "COUNTER_H1_GATED", "INVALIDATION_MISMATCH", "MARKET_CLOSED", "DUPLICATE_SUPPRESSED")   # the audit codes asked for
 
 
 def reason_kind(text):
-    """The family of a refusal reason (for the log and the app): TTL_EXPIRED, CONFIRMATION_CANDLE, CONFLUENCE, H1_BIAS, RR, MARKET_CLOSED, ..."""
+    """The audit code of a refusal reason: TTL_EXPIRED, NO_CONFIRM_CANDLE, LOW_SCORE, COUNTER_H1_GATED, INVALIDATION_MISMATCH, MARKET_CLOSED, DUPLICATE_SUPPRESSED
+    (plus LOW_RR, NEWS_BLOCK, MANDATORY_MISSING, NO_MAIN_SIGNAL, CORRELATION, FEED_LATE, MODULES, INVALIDATED, OTHER)."""
     t = str(text).lower()
     for needle, kind in KINDS:
         if needle in t:
             return kind
     return "OTHER"
+
+
+def audit(code, market, side=None, detail="", now=None):
+    """One line in the audit log (OPP_AUDIT_FILE, default opportunity_audit.jsonl): why an idea was held back, merged or closed. Never raises."""
+    try:
+        import json
+        path = os.environ.get("OPP_AUDIT_FILE") or "opportunity_audit.jsonl"
+        row = {"ts": int(now or time.time()), "market": _canon(market), "side": side, "code": code, "detail": str(detail)[:240]}
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:                                              # noqa: BLE001
+        pass
 
 
 def note_decision(market, now=None, logger=None):
@@ -362,6 +381,8 @@ def note_decision(market, now=None, logger=None):
             if it["market"] != market or it["status"] not in ("WATCH", "AWAITING_CONFIRMATION"):
                 continue
             if it.get("blocked_kind") != kind or it.get("blocked_by") != (text[:200] or None):
+                if text:
+                    audit(kind, market, it["side"], f"{LABEL[it['status']]}: {text}", now)
                 if logger and text:
                     logger.info("opportunity %s %s %s stays %s: %s -> %s", market, it["side"], it.get("anchor"), LABEL[it["status"]], kind, text[:160])
                 it.update(blocked_by=text[:200] or None, blocked_kind=kind, blocked_ts=now, score=(dec.get("score") if text else it.get("score")))
@@ -397,3 +418,58 @@ def rows(now=None):
         return out
     except Exception:                                              # noqa: BLE001
         return []
+
+
+# ===================================================================================================================== adaptive scan cadence
+IDLE_S, FAST_S = 300, 60
+
+
+def _fast_cfg():
+    def num(name, default):
+        try:
+            return float(os.environ.get(name) or default)
+        except ValueError:
+            return float(default)
+    return int(num("FAST_MAX", 4)), num("FAST_HOLD_S", 1800), num("FAST_NEAR_SCORE", 60)
+
+
+def fast_markets(markets, now=None):
+    """The markets to scan every 60 s: an open WATCH / ARMED idea, or a unified score close to the trigger. IDLE markets stay on 300 s.
+    At most FAST_MAX (default 4) markets are fast at a time (ARMED first, then WATCH, then the highest score); a market stays fast for FAST_HOLD_S (30 min)
+    after its last trigger and then returns to 5 min by itself. A closed market is never fast. Never raises (on error: nobody is fast)."""
+    try:
+        import markets as mk
+        now = int(now or time.time())
+        cap, hold, near = _fast_cfg()
+        mod, d = _snap()
+        until = d.setdefault("fast_until", {})
+        prio = {}
+        for it in _items(d).values():
+            if it["status"] in ("WATCH", "AWAITING_CONFIRMATION"):
+                m = _canon(it["market"])
+                p = 2 if it["status"] == "AWAITING_CONFIRMATION" else 1
+                prio[m] = max(prio.get(m, 0), p)
+        for m, dec in (d.get("decision") or {}).items():
+            sc = dec.get("score") if isinstance(dec, dict) else None
+            if sc is not None and sc >= near and now - dec.get("ts", 0) < 900:
+                prio[_canon(m)] = max(prio.get(_canon(m), 0), 0.5 + min(sc, 100) / 1000)
+        for m in prio:
+            until[m] = now + hold                                  # (re)start the return-to-5m timer
+        live = [m for m in {_canon(x) for x in markets} if until.get(m, 0) > now and mk.market_open(m, now)]
+        live.sort(key=lambda m: -prio.get(m, 0))
+        chosen = set(live[:cap])
+        for m in list(until):
+            if until[m] <= now:
+                del until[m]
+        _store(mod, d)
+        return chosen
+    except Exception:                                              # noqa: BLE001
+        return set()
+
+
+def scan_due(market, now, fast):
+    """(due, bucket): a fast market is due once per minute, an idle one once per M5 candle (inside its first 3 minutes, as before)."""
+    now = int(now)
+    if fast:
+        return True, ("f", now // FAST_S)
+    return now % IDLE_S < 180, ("s", now // IDLE_S)
