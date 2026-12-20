@@ -155,3 +155,43 @@ def test_tick_expires_ideas_without_a_new_alert(snap):
     op.observe("EURUSD", "buy", "STATE_FLIP", 1.1, None, NOW, "up")
     op.tick(NOW + 7 * 3600)
     assert rows(snap)[0]["status"] == "EXPIRED"
+
+
+# ---- D: the open list only receives entries that pass the final gate; notifications open the right tab -----------------------------------
+def test_final_gate_keeps_a_news_blocked_entry_out_of_open_and_audits_it(monkeypatch, tmp_path, snap):
+    monkeypatch.setenv("OPP_AUDIT_FILE", str(tmp_path / "audit.jsonl"))
+    vote_all(h1="up")
+    main(setup=setup(), at=NOW - 60)
+    ue.NEWS_NOW["XAUUSD"] = "USD CPI"
+    try:
+        assert ue.run_market("XAUUSD", NOW) is None
+        d = ue._load()
+        assert d["active"] == {} and "not listed as open" in d["decision"]["XAUUSD"]["reasons"][0]
+        assert "NEWS_BLOCK" in (tmp_path / "audit.jsonl").read_text()
+    finally:
+        ue.NEWS_NOW.clear()
+    uni = ue.run_market("XAUUSD", NOW + 5)                                            # the news window is over: the same entry is listed
+    assert uni and uni["id"] in ue._load()["active"]
+
+
+def test_final_gate_codes(monkeypatch):
+    res = {"main": {"entry": 2000.0, "sl": 1990.0, "tp2": 2020.0, "early_exit": 1995.0, "trends": {"h4": "up"}}, "side": "buy", "score": 80, "counter_trend": False}
+    assert ue._final_gate(res, "XAUUSD", NOW, True) is None
+    assert ue._final_gate(res, "XAUUSD", NOW, False)[0] == "FEED_LATE"
+    assert ue._final_gate(dict(res, score=70), "XAUUSD", NOW, True)[0] == "LOW_SCORE"
+    assert ue._final_gate(dict(res, counter_trend=True, score=80), "XAUUSD", NOW, True)[0] == "COUNTER_H1_GATED"
+    assert ue._final_gate(dict(res, main=dict(res["main"], tp2=2012.0)), "XAUUSD", NOW, True)[0] == "LOW_RR"
+    assert ue._final_gate(dict(res, main=dict(res["main"], early_exit=2005.0)), "XAUUSD", NOW, True)[0] == "INVALIDATION_MISMATCH"
+
+
+def test_notification_payload_carries_tab_and_target():
+    import alert_backend
+    got = []
+    alert_backend.register(got.append)
+    try:
+        ict_alerts.notify("[UNIFIED CONFIRMED BUY] XAUUSD entry", entry=True, side="buy", decision_id="d1", target_id="XAUUSD-UNI-buy-s1")
+        ict_alerts.notify("IFVG CONFIRMED XAUUSD ANALYSIS ONLY", entry=True, side="buy", decision_id="d2")
+    finally:
+        alert_backend.register(None)
+    assert (got[0]["kind"], got[0]["tab"], got[0]["target"]) == ("CONFIRMED", "open", "XAUUSD-UNI-buy-s1")
+    assert (got[1]["kind"], got[1]["tab"], got[1]["target"]) == ("ENTRY", "opps", "")        # an analysis alert never lands on the empty open list

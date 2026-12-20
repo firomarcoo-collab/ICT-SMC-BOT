@@ -28,6 +28,7 @@ class DecisionReceiver : BroadcastReceiver() {
                 Toast.makeText(context, text, Toast.LENGTH_LONG).show()
             }
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(nid)
+            context.sendBroadcast(Intent("com.kenan.trader.REFRESH").setPackage(context.packageName))      // the open screen re-reads the snapshot now
             pending.finish()
         }.start()
     }

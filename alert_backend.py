@@ -53,13 +53,13 @@ def active():
     return _cb is not None
 
 
-def emit(kind, title, content, priority="high", vibrate="", sound=False, speak="", open_text="", buttons=None, tap_id=""):
+def emit(kind, title, content, priority="high", vibrate="", sound=False, speak="", open_text="", buttons=None, tap_id="", target="", tab=""):
     """Hands one alert to the app. Returns True when the app took it (the caller then skips every termux-* command), False when no app is registered or it failed."""
     if _cb is None:
         return False
     try:
         _cb({"kind": kind, "title": title, "content": content, "priority": priority, "vibrate": vibrate, "sound": bool(sound),
-             "speak": speak, "open_text": open_text, "summary": summary(content), "buttons": list(buttons or []), "id": tap_id or kind})
+             "speak": speak, "open_text": open_text, "summary": summary(content), "buttons": list(buttons or []), "id": tap_id or kind, "target": target, "tab": tab})
         return True
     except Exception:                                              # noqa: BLE001 - a broken app callback must never stop the alerts
         return False

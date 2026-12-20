@@ -28,8 +28,13 @@ class Notifier(private val ctx: Context, private val speak: (String) -> Unit) {
             val content = o.optString("content")
             val key = o.optString("id", title)
             val open = PendingIntent.getActivity(
-                ctx, if (confirmed) 1 else 0,
-                Intent(ctx, MainActivity::class.java).apply { if (confirmed) putExtra("open_tab", "open") },
+                ctx, if (confirmed) (1 + (o.optString("target").hashCode() and 0x7fff)) else 0,
+                Intent(ctx, MainActivity::class.java).apply {
+                    // a real [UNIFIED CONFIRMED] opens Trades > open on that trade; an analysis alert (IFVG / SETUP / WATCH) opens Trades > opportunities, never an empty "open" list
+                    val tab = o.optString("tab").ifEmpty { if (confirmed) "open" else "" }
+                    if (tab.isNotEmpty()) putExtra("open_tab", tab)
+                    if (confirmed && o.optString("target").isNotEmpty()) putExtra("target_id", o.optString("target"))
+                },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val b = Notification.Builder(ctx, channel)

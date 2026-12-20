@@ -51,6 +51,7 @@ def min_score():
         return float(MIN_SCORE)
 
 
+NEWS_NOW = {}                       # market -> text of a high-impact event inside the news window (set by ict_alerts before run_market; '' / missing = none)
 CONFIRM_BARS = {}                   # market -> closed confirmation-timeframe candles (set by ict_alerts before run_market; feeds the AI package, optional)
 FEED_LAG = {}                      # market -> seconds its feed is allowed to lag (set by ict_alerts.feed_lag_sec; a Yahoo futures feed runs ~10 min behind)
 
@@ -1041,6 +1042,14 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
             elif (dead := _dead_cycle(res, now_ts)):
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [dead]
+            elif (fg := _final_gate(res, market, now_ts, fresh)):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [f"not listed as open: {fg[1]}"]
+                try:
+                    import opportunities
+                    opportunities.audit(fg[0], market, res.get("side"), f"CONFIRMED {res.get('id')} kept out of the open list: {fg[1]}", now_ts)
+                except Exception:                                  # noqa: BLE001
+                    pass
             elif gate is not None and not _gate_ok(gate, res, d, market):
                 pass                                                 # the analysis engine said no: WAIT, and it is re-checked next scan
             elif (why := _protocol_block(d, market, res, now_ts)):
@@ -1095,6 +1104,41 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         return alert
     except Exception:                                              # noqa: BLE001  (never stops the bot)
         return None
+
+
+def _final_gate(res, market, now_ts, fresh):
+    """The last check before a CONFIRMED is listed in Trades > open (and notified). Returns (audit_code, why) or None. One source of truth with the cards:
+    confluence rule (aligned >= 75 / counter-H1 >= 85-90), practical R:R floor (MIN_NET_RR), no high-impact news now, fresh data, and a stop / early exit /
+    target that sit on the right sides of the entry (otherwise the invalidation does not match the trade)."""
+    try:
+        import strategy_skills
+        m = res["main"]
+        entry, sl, tp2 = m.get("entry"), m.get("sl"), m.get("tp2")
+        buy = str(res.get("side")).lower() in ("buy", "long")
+        if not fresh:
+            return "FEED_LATE", "the data feed is late"
+        if entry is None or sl is None or tp2 is None:
+            return "INVALIDATION_MISMATCH", "entry / stop / target missing"
+        ee = m.get("early_exit")
+        inv = m.get("invalidation")
+        inv = inv.get("level") if isinstance(inv, dict) else inv
+        bad = (sl >= entry or tp2 <= entry or (ee is not None and ee >= entry) or (inv is not None and inv >= entry)) if buy else \
+              (sl <= entry or tp2 >= entry or (ee is not None and ee <= entry) or (inv is not None and inv <= entry))
+        if bad:
+            return "INVALIDATION_MISMATCH", "stop / early exit / target are not on the right side of the entry"
+        tr = m.get("trends") or {}
+        h4_opp = tr.get("h4") in ("up", "down") and (tr.get("h4") == "down") == buy
+        rr = strategy_skills.practical_rr(entry, sl, tp2)
+        news = NEWS_NOW.get(_canon(market))
+        ok, codes = strategy_skills.confluence_verdict(res.get("score"), bool(res.get("counter_trend")), rr, bool(news), h4_opp)
+        if not ok:
+            why = {"LOW_SCORE": "confluence score under the threshold", "COUNTER_H1_GATED": "counter-H1 score under its higher threshold",
+                   "LOW_RR": f"R:R {rr:.2f} under {strategy_skills.min_rr():g}" if rr is not None else "R:R unknown",
+                   "NEWS_BLOCK": f"high-impact news: {news}"}
+            return codes[0], "; ".join(why.get(c, c) for c in codes)
+    except Exception:                                              # noqa: BLE001  (a broken check never blocks a valid entry silently: it is the same rules the decision already used)
+        return None
+    return None
 
 
 def _ai(res, now_ts):

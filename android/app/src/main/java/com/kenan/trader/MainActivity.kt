@@ -180,11 +180,15 @@ class MainActivity : Activity() {
 
     /** A tap on a CONFIRMED notification opens the Trades page on «مفتوحة» (the trade the bot now follows). */
     private fun openFromIntent(it: Intent?) {
-        if (it?.getStringExtra("open_tab") == "open") {
-            tradesTab = "open"
+        val tab = it?.getStringExtra("open_tab")
+        if (tab == "open" || tab == "opps") {
+            tradesTab = tab
+            val target = it.getStringExtra("target_id")
+            if (tab == "open" && !target.isNullOrEmpty()) highlightId = target       // the notified trade is framed and blinked once
             show(1)
-            renderSignals()
+            refresh()                                                                 // re-read the snapshot now (it also redraws the trade cards), not on the next 5 s tick
             it.removeExtra("open_tab")
+            it.removeExtra("target_id")
         }
     }
 
@@ -1255,11 +1259,20 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        try {                                                          // ENTER / WAIT / IGNORE on a notification redraws the screens at once
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(refreshReceiver, android.content.IntentFilter("com.kenan.trader.REFRESH"), Context.RECEIVER_NOT_EXPORTED)
+            else registerReceiver(refreshReceiver, android.content.IntentFilter("com.kenan.trader.REFRESH"))
+        } catch (e: Exception) { }
         ticker.run()
+    }
+
+    private val refreshReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { refresh() }
     }
 
     override fun onPause() {
         handler.removeCallbacks(ticker)
+        try { unregisterReceiver(refreshReceiver) } catch (e: Exception) { }
         super.onPause()
     }
 }

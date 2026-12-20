@@ -30,6 +30,7 @@ Environment variables (all optional):
     TELEGRAM_CHAT_ID  your Telegram chat id
 """
 import json
+import re
 import logging
 import os
 import termfix
@@ -1191,7 +1192,7 @@ def _opportunity_confirmed(mkt, uni, digits, now_ts):
         log.info("opportunity confirm skipped for %s: %s", mkt, e)
 
 
-def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=None):
+def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=None, target_id=None):
     """Shows the message. Only entry=True (a trade ready to enter) makes a sound; everything
     else (sessions, news, results, heads-up events) is only printed on the Termux screen
     (INFO_NOTIFY=1 also shows it as a silent phone notification).
@@ -1219,7 +1220,9 @@ def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=
             title_ = f"{emoji} {text.split(chr(10))[0].split(':')[0].replace(emoji + ' ', '')}"
         confirmed_ = bool(entry and "UNIFIED CONFIRMED" in text)         # the approved entry: its own tone and vibration in the app
         if alert_backend.emit("CONFIRMED" if confirmed_ else "ENTRY" if entry else "MANAGE" if alert else "INFO", title_, text, priority="high" if entry or alert else "low",
-                              vibrate="700,150,700,150,1000" if confirmed_ else "", sound=bool(loud), buttons=(["ENTER", "WAIT", "IGNORE"] if decision_id else []), tap_id=str(decision_id or "")):
+                              vibrate="700,150,700,150,1000" if confirmed_ else "", sound=bool(loud), buttons=(["ENTER", "WAIT", "IGNORE"] if decision_id else []), tap_id=str(decision_id or ""),
+                              target=str(target_id or "") if confirmed_ else "",
+                              tab="open" if confirmed_ else ("opps" if re.search(r"ANALYSIS|NOT an entry|Not an entry|IFVG|SETUP|WATCH", text) else "")):
             _telegram_send(text, tg_text, entry or alert)
             return
     sound = sound_path() if loud and shutil.which("termux-media-player") else None
@@ -1723,6 +1726,11 @@ def run():
                         except Exception as e:                       # noqa: BLE001
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         unified_engine.FEED_LAG[mkt] = feed_lag_sec(name)
+                        try:                                         # a high-impact event inside the news window keeps a CONFIRMED out of the open list (audit: NEWS_BLOCK)
+                            _nn = extras.near_news(opts["news"], name, now_ts) if opts.get("news") and opts.get("news_block") else []
+                            unified_engine.NEWS_NOW[mkt] = "; ".join(f"{e['currency']} {e['title']}" for e in _nn)
+                        except Exception:                            # noqa: BLE001
+                            unified_engine.NEWS_NOW.pop(mkt, None)
                         try:                                         # closed confirmation-timeframe candles feed the free AI package (RSI, FVG, structure)
                             _m15 = str(selective.confirm_tf_for(mkt, scfg)).lower() == "m15"
                             unified_engine.CONFIRM_BARS[mkt] = selective.closed_only(get_candles(INSTRUMENTS[name], "15m" if _m15 else "5m"),
@@ -1752,7 +1760,7 @@ def run():
                             hour_signals += 1
                             print(f"[{stamp} unified] {mkt}: {uni['text'].splitlines()[0]}", flush=True)
                             _opportunity_confirmed(mkt, uni, INSTRUMENTS[name].get("digits", 2), now_ts)   # the idea becomes CONFIRMED ENTRY (only path)
-                            notify(uni["text"], entry=True, side=uni["side"], decision_id=uni.get("decision_id"), tg_text=uni["text"])
+                            notify(uni["text"], entry=True, side=uni["side"], decision_id=uni.get("decision_id"), tg_text=uni["text"], target_id=uni.get("id"))
                             save_for_review(uni["text"])
                             if track and uni.get("setup") and os.environ.get("MAIN_ALERT", "1") != "1":     # else it was tracked when the main alert fired
                                 track.add(name, "5m", "selective", uni["setup"], uni["bar_time"],
