@@ -51,6 +51,7 @@ def min_score():
         return float(MIN_SCORE)
 
 
+CONFIRM_BARS = {}                   # market -> closed confirmation-timeframe candles (set by ict_alerts before run_market; feeds the AI package, optional)
 FEED_LAG = {}                      # market -> seconds its feed is allowed to lag (set by ict_alerts.feed_lag_sec; a Yahoo futures feed runs ~10 min behind)
 
 
@@ -1100,9 +1101,9 @@ def _ai(res, now_ts):
     """ai_* fields of the app card (automatic rule-based assessment, ai_review.py). N/A on any problem; never blocks anything."""
     try:
         import ai_review
-        return ai_review.for_signal(res, now_ts, FEED_LAG.get(_canon(res["market"]), 0))
+        return ai_review.for_signal(res, now_ts, FEED_LAG.get(_canon(res["market"]), 0), CONFIRM_BARS.get(_canon(res["market"])))
     except Exception:                                              # noqa: BLE001
-        return {"ai_verdict": "N/A", "ai_score": None, "ai_summary": "AI: N/A", "ai_risk_note": ""}
+        return {"ai_verdict": "N/A", "ai_score": None, "ai_summary": "AI: N/A", "ai_risk_note": "", "ai_status": "no_data", "ai_pack": None}
 
 
 def _market_open(res, now_ts):

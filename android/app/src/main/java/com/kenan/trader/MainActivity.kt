@@ -472,6 +472,20 @@ class MainActivity : Activity() {
         if (v != "N/A" && sm.isNotEmpty() && sm != "null") c.addView(tv(sm, 11f, MUTED))
         val rn = o.optString("ai_risk_note")
         if (rn.isNotEmpty() && rn != "null") c.addView(tv("⚠ $rn", 11f, GOLD))
+        val pk = packLine(o)
+        if (pk.isNotEmpty()) c.addView(tv(pk, 11f, MUTED))
+    }
+
+    /** One line from the bot's skills package (RSI, structure, session, false breakout); empty when the card has none. */
+    private fun packLine(o: JSONObject): String {
+        val p = o.optJSONObject("ai_pack") ?: return ""
+        val parts = ArrayList<String>()
+        if (p.has("rsi")) parts.add(String.format(Locale.US, "RSI %.0f", p.optDouble("rsi")))
+        if (p.optString("structure").isNotEmpty()) parts.add(p.optString("structure"))
+        if (p.optString("divergence").isNotEmpty()) parts.add("دايفرجنس " + p.optString("divergence"))
+        if (p.optString("false_breakout").isNotEmpty()) parts.add("اختراق كاذب")
+        if (p.optString("session").isNotEmpty() && p.optString("session") != "null") parts.add(p.optString("session"))
+        return if (parts.isEmpty()) "" else "📊 " + parts.joinToString(" · ")
     }
 
     private val aiCache = HashMap<String, String>()           // the free analysis of a card, kept until the app closes
@@ -498,6 +512,12 @@ class MainActivity : Activity() {
         if (!rr.isNaN()) sb.append(String.format(Locale.US, "\nR:R إلى TP2: 1:%.1f", rr))
         val sm = o.optString("ai_summary")
         if (sm.isNotEmpty() && sm != "null" && !sm.startsWith("AI: N/A")) sb.append("\n").append(sm)
+        val stt = o.optString("ai_status")
+        if (stt == "limited") sb.append("\nالحالة: محلي محدود (لا شموع تأكيد متاحة، تحليل من الأرقام فقط)")
+        else if (stt == "local") sb.append("\nالحالة: محلي كامل (RSI والهيكل وFVG من شموع التأكيد)")
+        else if (v == "N/A") sb.append("\nAI: N/A — لا توجد بيانات كافية في هذه البطاقة؛ التنبيهات لا تتأثر.")
+        val pk = packLine(o)
+        if (pk.isNotEmpty()) sb.append("\n").append(pk)
         for (n in notes) sb.append("\n⚠ ").append(n)
         sb.append("\nرأي آلي للمعلومة فقط؛ القرار لك في MT5.")
         return sb.toString()

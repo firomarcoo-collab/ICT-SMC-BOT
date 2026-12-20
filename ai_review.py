@@ -11,7 +11,7 @@ Alerts only: nothing here can open, change or block a trade; it only describes o
 """
 from __future__ import annotations
 
-NA = {"ai_verdict": "N/A", "ai_score": None, "ai_summary": "AI: N/A", "ai_risk_note": ""}
+NA = {"ai_verdict": "N/A", "ai_score": None, "ai_summary": "AI: N/A", "ai_risk_note": "", "ai_status": "no_data", "ai_pack": None}
 
 
 def rr_of(entry, sl, tp):
@@ -70,15 +70,66 @@ def assess(score, side, entry, sl, tp2, h1=None, counter_trend=False, qx=None, s
         return dict(NA)
 
 
-def for_signal(res, now_ts, feed_lag_sec=0):
-    """Assessment of a unified CONFIRMED result dict (reads its main chain, qx, session). Never raises."""
+def _pack_notes(pack):
+    """Extra warnings (Arabic) and a compact, app-ready dict from the skills package (strategy_skills.ai_input_package). Missing parts are skipped."""
+    notes, brief = [], {}
+    if not pack:
+        return notes, brief
+    r = pack.get("rsi")
+    if r:
+        brief["rsi"] = r["value"]
+        brief["rsi_zone"] = r["zone"]
+        if r.get("divergence"):
+            brief["divergence"] = r["divergence"]
+        if r.get("verdict") == "opposes":
+            notes.append(f"RSI {r['value']} ({'تشبع شرائي' if r['zone'] == 'overbought' else 'تشبع بيعي' if r['zone'] == 'oversold' else 'دايفرجنس ' + str(r.get('divergence'))}) يعاكس الصفقة")
+    st = pack.get("structure")
+    if st and st.get("event"):
+        brief["structure"] = f"{st['event']} {st['direction']}"
+    fv = pack.get("fvg") or []
+    if fv:
+        brief["fvg"] = [{"side": g["side"], "ce": round(g["ce"], 5), "state": g["state"]} for g in fv[:2]]
+    cl = pack.get("classical") or {}
+    fb = cl.get("false_breakout")
+    if fb:
+        brief["false_breakout"] = fb["type"]
+        if fb["favours"] != pack.get("side"):
+            notes.append("اختراق كاذب في عكس اتجاه الصفقة")
+    brief["session"] = pack.get("session")
+    news = pack.get("news")
+    if news:
+        brief["news"] = news
+        notes.append(f"خبر عالي التأثير قريب: {news}")
+    return notes, brief
+
+
+def for_signal(res, now_ts, feed_lag_sec=0, bars=None):
+    """Assessment of a unified CONFIRMED result dict (reads its main chain, qx, session) plus the skills package on the closed confirmation bars.
+    Fields: ai_verdict / ai_score / ai_summary / ai_risk_note / ai_status ('local' with bars, 'limited' without) / ai_pack. Never raises, never needs a network."""
     try:
         import protocol_grading
+        import strategy_skills
         m = res["main"]
         s = m.get("setup") or {}
         qx = m.get("qx") or s.get("qx") or {}
         zone = protocol_grading.killzone(now_ts)[0]
-        return assess(res.get("score"), res.get("side"), m.get("entry"), m.get("sl"), m.get("tp2"),
-                      (m.get("trends") or {}).get("h1"), bool(res.get("counter_trend")), qx, zone, int(feed_lag_sec // 60))
+        out = assess(res.get("score"), res.get("side"), m.get("entry"), m.get("sl"), m.get("tp2"),
+                     (m.get("trends") or {}).get("h1"), bool(res.get("counter_trend")), qx, zone, int(feed_lag_sec // 60))
+        if out.get("ai_verdict") == "N/A":
+            return out
+        try:
+            pack = strategy_skills.ai_input_package(res.get("market"), res.get("side"), bars or [], now_ts, m.get("entry"), m.get("sl"), m.get("tp2"),
+                                                    res.get("score"), bool(res.get("counter_trend")))
+        except Exception:                                          # noqa: BLE001
+            pack = None
+        notes, brief = _pack_notes(pack)
+        out["ai_status"] = "local" if bars else "limited"
+        out["ai_pack"] = brief or None
+        if notes:
+            out["ai_risk_note"] = "؛ ".join(([out["ai_risk_note"]] if out["ai_risk_note"] else []) + notes)
+            out["ai_score"] = max(0, out["ai_score"] - 5 * len(notes))
+            if out["ai_verdict"] == "APPROVE":
+                out["ai_verdict"] = "CAUTION"
+        return out
     except Exception:                                              # noqa: BLE001
         return dict(NA)

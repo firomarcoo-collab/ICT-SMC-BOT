@@ -57,7 +57,7 @@ def test_pairs_are_isolated_from_each_other(env):
     assert st[("USDJPY", "buy")] == "AWAITING_CONFIRMATION" and st[("XAUUSD", "buy")] == "AWAITING_CONFIRMATION"
 
 
-def test_counter_trend_confirmed_is_flagged(env):
+def test_counter_trend_confirmed_is_flagged(env, monkeypatch):
     op.observe("GBPJPY", "sell", "RETEST", 189.9, None, NOW - 600, "up", tf="M15")
     op.confirm("GBPJPY", "sell", "GBPJPY-UNI-9", 189.6, 190.4, [187.0], 190.4, "up", NOW, 3, "B", 87, True, "M15")
     r = [x for x in rows(env) if x["status"] == "CONFIRMED_ENTRY"]
@@ -65,6 +65,9 @@ def test_counter_trend_confirmed_is_flagged(env):
     assert sk.confluence_verdict(80, True, 2.0) == (False, ["COUNTER_H1_GATED"])           # counter-trend needs 85
     assert sk.confluence_verdict(86, True, 2.0) == (True, [])
     assert sk.confluence_verdict(74, False, 2.0)[1] == ["LOW_SCORE"] and sk.confluence_verdict(80, False, 1.2)[1] == ["LOW_RR"]
+    assert sk.confluence_verdict(80, False, 1.7)[1] == ["LOW_RR"] and sk.min_rr() == __import__("unified_engine").min_net_rr()     # one floor, 2.0
+    monkeypatch.setenv("MIN_NET_RR", "1.5")
+    assert sk.confluence_verdict(80, False, 1.7)[1] == [] and sk.min_rr() == __import__("unified_engine").min_net_rr()
 
 
 def test_invalidated_is_final_for_the_cycle(env):
@@ -171,3 +174,84 @@ def test_investing_parser_and_safe_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(extras, "fetch_news", lambda: (_ for _ in ()).throw(OSError("down")))
     monkeypatch.setenv("INVESTING_CACHE_FILE", str(tmp_path / "c.json"))
     assert extras.fetch_news_combined()                                                     # the other source keeps the news filter alive
+
+
+def test_ai_review_uses_the_package_and_falls_back(monkeypatch):
+    import ai_review
+    up = [bar(i, i + 1, i - 1, i + 0.8, i) for i in range(1, 60)]
+    res = {"market": "XAUUSD", "side": "buy", "score": 90, "counter_trend": False,
+           "main": {"entry": 2000.0, "sl": 1990.0, "tp2": 2025.0, "trends": {"h1": "up"}, "qx": {"vwap_ok": True, "room": 2.0}}}
+    lim = ai_review.for_signal(res, NOW, 0, None)                                          # no candles: still answers, status says so
+    assert lim["ai_verdict"] in ("APPROVE", "CAUTION") and lim["ai_status"] == "limited"
+    full = ai_review.for_signal(res, NOW, 0, up)                                           # buying into an overbought run: the RSI note appears
+    assert full["ai_status"] == "local" and "RSI" in full["ai_risk_note"] and full["ai_verdict"] == "CAUTION" and full["ai_pack"]["rsi_zone"] == "overbought"
+    assert ai_review.for_signal({}, NOW)["ai_verdict"] == "N/A"
+
+
+def test_investing_diagnostic_offset_and_layout_change(tmp_path, monkeypatch):
+    import extras
+    row = ('<tr class="js-event-item" data-event-datetime="2026/12/21 15:30:00"><td data-img_key="bull3"></td><td> USD</td>'
+           '<td class="event"><a>CPI</a></td></tr>')
+    d0, d3 = extras.diagnose_investing(row), extras.diagnose_investing(row, 3.0)
+    assert d0["parsed"] == 1 and d0["sample"][0]["utc"] == "2026-12-21 15:30" and d3["sample"][0]["utc"] == "2026-12-21 12:30"   # page clock UTC+3 -> UTC
+    moved = '<tr class="evt-row" data-time="x"><td class="bull3">USD</td></tr>' * 3 + "economic-calendar" + " " * 25000
+    assert extras.diagnose_investing(moved)["layout_changed"] is True and extras.diagnose_investing("<html>blocked</html>")["layout_changed"] is False
+    # the news block keeps working through the backup source when the layout moved
+    class R:                                                                                  # a fake response holding the moved layout
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, n=-1): return moved.encode()
+    monkeypatch.setattr(extras.urllib.request, "urlopen", lambda *a, **k: R())
+    monkeypatch.setenv("INVESTING_CACHE_FILE", str(tmp_path / "c.json"))
+    assert extras.fetch_investing(NOW) == [] and "layout changed" in extras.INVESTING_STATE["error"]
+    monkeypatch.setattr(extras, "fetch_news", lambda: [{"ts": NOW + 600, "title": "NFP", "currency": "USD"}])
+    ev = extras.fetch_news_combined()
+    assert extras.near_news(ev, "XAUUSD", NOW)[0]["title"] == "NFP"                          # the high-impact block still sees the backup calendar
+
+
+# ---- smoke: recorded-style candles + repository hygiene ---------------------------------------------------------------------------
+def _walk(n, start, step, seed):
+    import random
+    r, p, out = random.Random(seed), start, []
+    for i in range(n):
+        o = p
+        p = max(1.0, p + r.uniform(-1, 1.05) * step)
+        out.append({"open": o, "high": max(o, p) + r.random() * step * 0.4, "low": min(o, p) - r.random() * step * 0.4, "close": p, "time": i})
+    return out
+
+
+@pytest.mark.parametrize("sym,start,step,tf", [("XAUUSD", 2000.0, 1.2, "M5"), ("BTCUSD", 60000.0, 90.0, "M15")])
+def test_smoke_skills_on_recorded_style_candles(sym, start, step, tf):
+    import ai_review
+    bars = _walk(300, start, step, 7)
+    assert sk.fvg_scan(bars) and sk.rsi_state(bars, "buy")["zone"] in ("overbought", "oversold", "neutral")
+    cv = sk.classical_view(bars)
+    assert isinstance(cv["levels"], list) and sk.structure_view(bars) is not None
+    entry = bars[-1]["close"]
+    res = {"market": sym, "side": "buy", "score": 82, "counter_trend": False, "main": {"entry": entry, "sl": entry - 10 * step, "tp2": entry + 25 * step,
+           "trends": {"h1": "up"}, "qx": {"vwap_ok": True, "room": 2.0}}}
+    a = ai_review.for_signal(res, NOW, 0, bars)
+    assert a["ai_verdict"] in ("APPROVE", "CAUTION", "REJECT") and a["ai_status"] == "local" and isinstance(a["ai_summary"], str)
+    json.dumps(a, default=str)                                                               # the snapshot must be able to store it
+
+
+def test_no_secret_or_runtime_files_are_tracked():
+    import re
+    import subprocess
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    files = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True).stdout.split()
+    if not files:
+        pytest.skip("not a git checkout")
+    bad_names = [f for f in files if f.endswith((".jsonl", ".env", ".log")) or f in ("investing_news_cache.json", "offsets.json", "signals_state.json")]
+    assert bad_names == []
+    pat = re.compile(r"(sk-ant-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|\b\d{8,10}:[A-Za-z0-9_-]{35}\b)")
+    hits = []
+    for f in files:
+        if f.endswith((".py", ".kt", ".md", ".json", ".yml", ".txt", ".example", ".xml", ".kts", ".gradle")):
+            try:
+                if pat.search(open(os.path.join(root, f), encoding="utf-8", errors="ignore").read()):
+                    hits.append(f)
+            except OSError:
+                pass
+    assert hits == []                                                                        # file names only; values are never printed

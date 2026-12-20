@@ -111,6 +111,7 @@ def fetch_news():
 
 INVESTING_URL = "https://sa.investing.com/economic-calendar"
 INVESTING_CACHE = "investing_news_cache.json"
+INVESTING_STATE = {"error": None}     # last problem of the Investing.com layer (shown by the diagnostic and the log); the backup calendar keeps working
 INVESTING_TIMEOUT = 8                     # hard limit in seconds: a blocked or slow site never stalls the bot
 _INV_CUR = {"USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD", "CNY"}
 
@@ -139,6 +140,21 @@ def parse_investing(html, tz_offset_h=0.0):
     return out
 
 
+def diagnose_investing(html, tz_offset_h=0.0):
+    """What the parser sees in a saved Investing.com page: dict(rows, high_rows, parsed, skipped, layout_changed, sample). layout_changed is True when the
+    page has event rows (or looks like a calendar) but nothing could be parsed, the sign that the HTML structure moved. Never raises."""
+    import re
+    html = html or ""
+    rows = re.findall(r"<tr[^>]*js-event-item[^>]*>.*?</tr>", html, flags=re.S)
+    high = [r for r in rows if "bull3" in r]
+    ev = parse_investing(html, tz_offset_h)
+    looks_calendar = bool(rows) or "economic-calendar" in html.lower() or "economicCalendarData" in html
+    return {"rows": len(rows), "high_rows": len(high), "parsed": len(ev), "skipped": len(high) - len(ev),
+            "layout_changed": looks_calendar and bool(high or rows) and not ev and len(high) > 0 or (looks_calendar and not rows and len(html) > 20000),
+            "tz_offset_h": tz_offset_h,
+            "sample": [dict(e, utc=datetime.fromtimestamp(e["ts"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M")) for e in ev[:3]]}
+
+
 def fetch_investing(now_ts=None, cache_path=None, max_age=3600):
     """Investing.com events with a cache file and a hard timeout. A fresh cache (< max_age) is used without a request; a failed request returns the stale
     cache, and no cache returns []. Never raises."""
@@ -156,7 +172,12 @@ def fetch_investing(now_ts=None, cache_path=None, max_age=3600):
         req = urllib.request.Request(INVESTING_URL, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"})
         with urllib.request.urlopen(req, timeout=INVESTING_TIMEOUT) as resp:
             html = resp.read(2_000_000).decode("utf-8", "replace")
-        ev = parse_investing(html, float(os.environ.get("INVESTING_TZ_OFFSET_H") or 0))
+        tz = float(os.environ.get("INVESTING_TZ_OFFSET_H") or 0)
+        ev = parse_investing(html, tz)
+        if not ev and diagnose_investing(html, tz)["layout_changed"]:
+            INVESTING_STATE["error"] = "layout changed: the page has events but none could be parsed (run: python extras.py investing-diag page.html)"
+        elif ev:
+            INVESTING_STATE["error"] = None
         if ev:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({"fetched": now_ts, "events": ev}, f)
@@ -369,3 +390,12 @@ def us_session_event(was_open, now_ts, markets_text="US30 / US100"):
         nxt = datetime.fromtimestamp(us_next_open_ts(now_ts))
         return is_open, f"{markets_text}: US session closed. Next open {nxt:%a %H:%M} your phone's time"
     return is_open, None
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) >= 3 and sys.argv[1] == "investing-diag":     # python extras.py investing-diag saved_page.html   (INVESTING_TZ_OFFSET_H is honoured)
+        with open(sys.argv[2], encoding="utf-8", errors="replace") as f:
+            print(json.dumps(diagnose_investing(f.read(), float(os.environ.get("INVESTING_TZ_OFFSET_H") or 0)), indent=2, ensure_ascii=False))
+    else:
+        print("usage: python extras.py investing-diag saved_page.html")

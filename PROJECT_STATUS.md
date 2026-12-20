@@ -303,3 +303,9 @@ Not tested on live data or a phone; no performance claim. Full suite 872 tests.
 - News: `extras.fetch_news_combined` = Investing.com (cache, 8 s timeout) + the old JSON calendar; either one failing leaves the other. NOT VERIFIED against the live Investing page (not reachable from the build sandbox); set INVESTING_TZ_OFFSET_H if the page clock is not UTC.
 - Test: `test_correlator_replay.py`. Full suite: 915 passed.
 - Not done / unverified: nothing measured on live data or a phone; the ai_input_package is built but the existing rule-based `ai_review` still produces the verdict (not yet fed by the package); the unified engine's own R:R floor stays 2.0 (the 1.5 floor is in confluence_verdict only).
+
+## 20 Dec 2026 (evening) - follow-ups
+- AI button: `ai_review.for_signal` now merges the skills package (RSI, structure, FVG, false breakout, session) from the closed confirmation candles (`unified_engine.CONFIRM_BARS`, set by ict_alerts). New card fields `ai_status` (local / limited / no_data) and `ai_pack`; the app shows them and says "AI: N/A" with a reason when a card has no data. No key, no network.
+- One R:R floor: `strategy_skills.min_rr()` = `MIN_NET_RR` (default 2.0) = `unified_engine.min_net_rr()`. Set MIN_NET_RR=1.5 to lower both together.
+- Investing layer: `python extras.py investing-diag saved_page.html` (honours INVESTING_TZ_OFFSET_H) reports rows / parsed / layout_changed; a changed layout falls back to the backup calendar. Still unverified against the live page.
+- Smoke test on synthetic candles (XAUUSD M5, BTCUSD M15) and a tracked-files check for secrets / runtime files. No live feed exists in the build sandbox, so this is NOT a live-data test.

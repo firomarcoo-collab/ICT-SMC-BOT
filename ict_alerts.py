@@ -1723,6 +1723,12 @@ def run():
                         except Exception as e:                       # noqa: BLE001
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         unified_engine.FEED_LAG[mkt] = feed_lag_sec(name)
+                        try:                                         # closed confirmation-timeframe candles feed the free AI package (RSI, FVG, structure)
+                            _m15 = str(selective.confirm_tf_for(mkt, scfg)).lower() == "m15"
+                            unified_engine.CONFIRM_BARS[mkt] = selective.closed_only(get_candles(INSTRUMENTS[name], "15m" if _m15 else "5m"),
+                                                                                    900 if _m15 else 300, now_ts)
+                        except Exception:                            # noqa: BLE001  (the AI then answers from the numbers only: status 'limited')
+                            unified_engine.CONFIRM_BARS.pop(mkt, None)
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,
                                                         gate=analysis_gate(name, now_ts, offsets) if trade_analysis.enabled() else None)
                         try:                                         # a stuck WATCH / ARMED idea says why (TTL, candle, score, H1, R:R ...), also in the log

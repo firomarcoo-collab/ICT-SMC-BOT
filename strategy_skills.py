@@ -223,17 +223,26 @@ def practical_rr(entry, sl, tp):
         return None
 
 
-MIN_PRACTICAL_RR = 1.5
+def min_rr():
+    """ONE R:R floor for the whole bot: the MIN_NET_RR setting (default 2.0), the same number unified_engine.min_net_rr() uses for the confirmation. Lowering it
+    (e.g. MIN_NET_RR=1.5) lowers both together; nothing can pass here and fail there."""
+    try:
+        return float(os.environ.get("MIN_NET_RR") or 2.0)
+    except ValueError:
+        return 2.0
+
+
+MIN_PRACTICAL_RR = 1.5                                              # kept only as the documented old value; use min_rr()
 
 
 def confluence_verdict(score, counter_trend, rr, news_blocked=False, h4_opposes=False):
-    """The unified rule in one place: Aligned >= 75, Counter-Trend >= 85 (90 when H4 also opposes) with the warning, practical R:R >= 1.5.
+    """The unified rule in one place: Aligned >= 75, Counter-Trend >= 85 (90 when H4 also opposes) with the warning, practical R:R >= min_rr() (MIN_NET_RR, default 2.0, the same floor as the confirmation).
     Returns (ok, [codes]) with codes from LOW_SCORE / COUNTER_H1_GATED / LOW_RR / NEWS_BLOCK."""
     codes = []
     need = counter_trend_need(h4_opposes) if counter_trend else int(os.environ.get("CONFIRM_MIN_SCORE") or 75)
     if score is None or score < need:
         codes.append("COUNTER_H1_GATED" if counter_trend else "LOW_SCORE")
-    if rr is None or rr < MIN_PRACTICAL_RR:
+    if rr is None or rr < min_rr():
         codes.append("LOW_RR")
     if news_blocked:
         codes.append("NEWS_BLOCK")
