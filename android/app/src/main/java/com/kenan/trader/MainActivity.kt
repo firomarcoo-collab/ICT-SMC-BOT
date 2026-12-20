@@ -532,6 +532,7 @@ class MainActivity : Activity() {
         if (g == "REJECT") head.addView(badge("مراقبة: كان سيُرفض", LINE, TEXT)) else if (g.isNotEmpty() && g != "null") head.addView(badge("Grade $g", GOLD, ONACC))
         if (isHigh(o)) head.addView(badge("★ توافق عالٍ", GREEN, ONACC))
         c.addView(head)
+        if (o.optString("confirm_tf").isNotEmpty() && o.optString("confirm_tf") != "null") c.addView(tv("Confirmation TF: " + o.optString("confirm_tf"), 12f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
         addAiBlock(c, o)
         addAiButton(c, o)
         val label = when (st) {
@@ -635,6 +636,7 @@ class MainActivity : Activity() {
             val counter = tag == "COUNTER_H1" || o.optBoolean("counter_trend", false)
             if (st == "CONFIRMED_ENTRY" && tag.isNotEmpty() && tag != "null") meta.add(if (counter) "عكس H1" else if (tag == "WITH_H1") "مع H1" else "H1 غير معروف")
             if (!o.isNull("score") && st == "CONFIRMED_ENTRY") meta.add("ثقة " + Math.round(o.optDouble("score")) + "/100")
+            if (st == "CONFIRMED_ENTRY" && o.optString("confirm_tf").isNotEmpty() && o.optString("confirm_tf") != "null") meta.add("Confirmation TF: " + o.optString("confirm_tf"))
             c.addView(tv(meta.joinToString("  |  "), 12f, MUTED))
             if (st == "CONFIRMED_ENTRY" && counter) c.addView(badge("⚠ عكس H1 - مخاطرة مخفّفة (نصف المخاطرة)", RED, ONACC).apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, 0) })
             if (st != "CONFIRMED_ENTRY" && st != "INVALIDATED" && st != "EXPIRED") {

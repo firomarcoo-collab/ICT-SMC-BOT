@@ -875,3 +875,11 @@ It is not an external language model. No free external AI provider is integrated
   trades; Office has a UNIFIED CONFIRMED indicator + button (opens and frames the latest valid confirmed trade), the checklist header and counter are on separate
   lines, the rules text says 1% default / 2% hard cap / 0.5% against H1; opportunity cards show a counter-H1 badge and the score gap to confirmation;
   Settings has language chips and a multi-line markets field.
+
+### Final confirmation timeframe (20 Dec)
+The closed **M5** candle gives the final confirmation of an entry on every market (XAUUSD, NAS100/US100, US30, EURUSD, GBPUSD, USDJPY, ...); **BTCUSD and GBPJPY**
+need a closed **M15** candle instead (`selective.confirm_tf_for`; `CONFIRM_TF_M15_MARKETS` changes the exceptions, `CONFIRM_TF_DEFAULT=m15` the default). The swing
+profile keeps its M15 rule. **M1 / M3 is observation only** (reported as `m1_note`, never a condition; `M1_CONFIRM_BLOCK=1` restores the old gate). The alert shows
+`Confirmation TF: M5|M15`, and so do the app cards. Bug fixed on the way: the unified engine used to treat the last M5 bar's open + 15 min as the "M15 confirmation
+close", so a fresh M5 signal could wait ~10 minutes (or never be recorded); it now uses the real confirmation candle (`confirm_tf` / `confirm_bar_time`).
+Forex pairs other than GBPJPY now confirm on M5 (before: always M15); the forex score keeps its M15 context points.

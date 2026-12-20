@@ -793,7 +793,25 @@ def test_forex_score_weights_bands_and_gates():
     assert sl.low_liquidity(_utc(2026, 11, 16, 10)) == "" and sl.low_liquidity(_utc(2026, 11, 15, 22))   # Sunday evening: still thin
 
 
-def test_forex_m15_is_primary_and_m5_cannot_trigger_alone():
+def test_forex_final_confirmation_is_m5_except_gbpjpy_and_btcusd_which_use_m15():
+    """Rule of 20 Dec: the closed M5 candle is the final confirmation everywhere; BTCUSD and GBPJPY need a closed M15 candle. M1 is never a condition."""
+    import test_selective as t
+    cfg = sl.make_config("forex", ready_score=0, require_fib=False)
+    assert sl.confirm_tf_for("EURUSD", cfg) == "m5" and sl.confirm_tf_for("USDJPY.m", cfg) == "m5" and sl.confirm_tf_for("XAUUSD") == "m5"
+    assert sl.confirm_tf_for("GBPJPY", cfg) == "m15" and sl.confirm_tf_for("BTCUSD") == "m15" and sl.confirm_tf_for("BTCUSDT") == "m15"
+    res = sl.evaluate("EURUSD", t.scenario(), t.NOW, cfg, spread=.2)
+    assert res["action"] == "BUY" and res["setup"]["confirm_tf"] == "M5" and res["report"]["confirm_tf"] == "M5"
+    late = sl.evaluate("EURUSD", t.scenario(), t.NOW + 3000, cfg, spread=.2)            # a stale M5 candle is refused
+    assert late["action"] == "WAIT" and any("(M5)" in r for r in late["reasons"])
+    r15 = sl.evaluate("GBPJPY", t.scenario(), t.NOW, cfg, spread=.2)
+    if r15["action"] != "WAIT":
+        assert r15["setup"]["confirm_tf"] == "M15"
+    late15 = sl.evaluate("GBPJPY", t.scenario(), t.NOW + 3000, cfg, spread=.2)
+    assert late15["action"] == "WAIT" and any("(M15)" in r for r in late15["reasons"])
+
+
+def test_forex_m15_is_primary_and_m5_cannot_trigger_alone(monkeypatch):
+    monkeypatch.setenv("CONFIRM_TF_M15_MARKETS", "EURUSD")                                # the old forex rule is still available per market
     import test_selective as t
     cfg = sl.make_config("forex", ready_score=0, require_fib=False)
     res = sl.evaluate("EURUSD", t.scenario(), t.NOW, cfg, spread=.2)

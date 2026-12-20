@@ -180,7 +180,7 @@ def observe(market, side, cls, anchor=None, zone=None, now=None, h1=None, tf="M1
 
 
 def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=None, h1=None, now=None, digits=2, grade=None, score=None,
-            counter_trend=False):
+            counter_trend=False, confirm_tf=None):
     """The unified engine issued CONFIRMED BUY / SELL (uid = its id): the matching open idea becomes CONFIRMED_ENTRY, or a new one is created already
     confirmed. This is the ONLY way to reach CONFIRMED_ENTRY."""
     try:
@@ -200,7 +200,8 @@ def confirm(market, side, uid, entry=None, sl=None, targets=None, invalidation=N
                           "digits": digits, "session": _session(now)}
         it = items[key]
         it.update(status="CONFIRMED_ENTRY", uid=uid, entry=entry, sl=sl, targets=targets or [], invalidation=invalidation, confirmed_ts=now, ts=now,
-                  grade=grade, session=_session(now), digits=digits, score=score, counter_trend=bool(counter_trend))
+                  grade=grade, session=_session(now), digits=digits, score=score, counter_trend=bool(counter_trend),
+                  confirm_tf=confirm_tf)
         if h1:
             it["h1"] = h1
         try:

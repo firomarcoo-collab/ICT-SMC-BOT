@@ -635,7 +635,7 @@ FOREX_SCORE_MAX = {"htf_h4h1": 15, "liquidity_sweep": 15, "bos_choch": 15, "fvg"
 
 
 def forex_score(htf_ok, mode, sweep_scope, mss, bos, zone_event, zones, retested, m15_strong, m5_ok, m5_strong,
-                sr_hit):
+                sr_hit, m15_ok=True):
     """The forex 0-100 score, each part from a fixed rule (never a win probability):
     htf_h4h1 15 aligned / 8 complete reversal; liquidity_sweep 15 external or session / 12 internal / 10 swing;
     bos_choch 15 MSS (CHoCH with displacement) / 12 BOS / 6 only the zone's own event; fvg 10 fresh / 7 other;
@@ -648,7 +648,7 @@ def forex_score(htf_ok, mode, sweep_scope, mss, bos, zone_event, zones, retested
              "liquidity_sweep": {"external": 15, "session": 15, "internal": 12, "swing": 10}.get(sweep_scope, 0),
              "bos_choch": 15 if mss else 12 if bos else 6 if zone_event else 0,
              "fvg": pts(fvg), "ob": pts(ob), "retest": 15 if retested else 0,
-             "m15_confirm": 10 if m15_strong else 6, "m5_confirm": 5 if m5_strong else 3 if m5_ok else 0,
+             "m15_confirm": (10 if m15_strong else 6) if m15_ok else 0, "m5_confirm": 5 if m5_strong else 3 if m5_ok else 0,
              "sr_alignment": 5 if sr_hit else 0}
     return parts, sum(parts.values())
 
@@ -733,6 +733,21 @@ def _ohlc(c):
     return f"O {c['open']:.5g} H {c['high']:.5g} L {c['low']:.5g} C {c['close']:.5g}"
 
 
+def confirm_tf_for(market, cfg=None):
+    """The closed candle that gives the FINAL confirmation of an entry: 'm5' for every market, 'm15' for BTCUSD and GBPJPY (their wicks and tails are
+    too noisy for a M5 close). CONFIRM_TF_M15_MARKETS (comma list) changes the exceptions, CONFIRM_TF_DEFAULT (m5 / m15) the default. The swing profile and
+    m15_only keep their own M15 rule. M1 is never a confirmation timeframe (see m1_timing)."""
+    if cfg is not None and (getattr(cfg, "m15_only", False) or getattr(cfg, "confirm_tf", "m5") == "m15"):
+        return "m15"
+    import markets
+    raw = os.environ.get("CONFIRM_TF_M15_MARKETS")
+    norm = lambda x: markets.canonical(x).replace("USDT", "USD")                       # noqa: E731  (BTCUSDT is the BTCUSD market)
+    names = {norm(x) for x in (raw if raw is not None else "BTCUSD,GBPJPY").split(",") if x.strip()}
+    if norm(market) in names:
+        return "m15"
+    return "m15" if os.environ.get("CONFIRM_TF_DEFAULT", "m5").lower() == "m15" else "m5"
+
+
 def m1_timing(m1, side):
     """Timing refinement only: the last closed M1 candle. Never blocks and never creates a signal."""
     if not m1:
@@ -771,8 +786,10 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     m5, c15, h1, h4 = bars["m5"], bars["m15"], bars["h1"], bars["h4"]
     m15 = bars[cfg.struct_tf]                        # structure / zones timeframe (M15; H1 for swing)
     last = m5[-1]
-    m15_entry = cfg.forex or cfg.m15_only           # labels / M5-agreement rule: the entry timeframe is M15
-    m15_conf = cfg.forex or cfg.m15_only or cfg.confirm_tf == "m15"  # the trigger candle is a closed M15 (forex, swing, v2)
+    ctf = confirm_tf_for(market, cfg)               # the final confirmation candle: M5 everywhere, M15 for BTCUSD and GBPJPY (and swing / m15_only)
+    m15_conf = ctf == "m15"                          # the trigger candle is a closed M15
+    m15_entry = cfg.m15_only or (m15_conf and cfg.confirm_tf != "m15")   # M15 is the entry timeframe: M5 is precision only (not the swing M5-agrees rule)
+    tf_label = "M15" if m15_conf else "M5"
     primary = c15[-1] if m15_conf else last          # the candle that must have just closed
     close_time = int(primary["time"].timestamp()) + TF_SECONDS["m15" if m15_conf else "m5"]
     late_age = 0
@@ -781,7 +798,7 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
         # price checks below (still in the entry zone, not run toward TP1, stop not broken) decide. CONFIRM_MAX_AGE_BARS=0 restores the old rule.
         tf_s = TF_SECONDS["m15" if m15_conf else "m5"]
         if now_ts - close_time > confirm_max_age_bars() * tf_s:
-            res["reasons"].append(f"the confirmation candle is too old" + (" (M15)" if m15_entry else ""))
+            res["reasons"].append(f"the confirmation candle is too old ({tf_label})")
             return res
         late_age = int(now_ts - close_time)
     if cfg.forex:
@@ -802,9 +819,10 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
         return res
     side = "buy" if primary["close"] > primary["open"] else "sell" if primary["close"] < primary["open"] else None
     if side is None:
-        res["reasons"].append(f"last closed {'M15' if m15_entry else 'M5'} candle is a doji")
+        res["reasons"].append(f"last closed {tf_label} candle is a doji")
         return res
-    rep["confirm"] = (f"closed {'M15' if m15_entry else 'M5'} {_ohlc(primary)} "
+    rep["confirm_tf"] = tf_label
+    rep["confirm"] = (f"closed {tf_label} {_ohlc(primary)} "
                       f"({'bullish' if side == 'buy' else 'bearish'})")
     rep["m1"] = m1_timing(m1, side)
 
@@ -814,11 +832,12 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     checks["confirm_m5"] = bool(confirmation(m5, side, cfg.strong_body_frac)[0])      # reporting only: the closed M5 and the closed M15 candle both
     checks["confirm_m15"] = bool(confirmation(c15, side, cfg.strong_body_frac)[0])   # agree with the side (used by the protocol grade, changes no decision)
     if not ok_c:
-        res["reasons"].append(why.replace("M5", "M15") if m15_entry else why)
+        res["reasons"].append(why.replace("M5", "M15") if m15_conf else why)
         return res
     if strong:
         rep["confirm"] += ", strong (closed beyond the previous candle or a large body)"
-    m5_ok, m5_strong, _ = confirmation(m5, side, cfg.strong_body_frac) if m15_conf else (False, False, "")
+    m5_ok, m5_strong, _ = confirmation(m5, side, cfg.strong_body_frac) if m15_conf else (ok_c, strong, "")
+    m15_ok_f, m15_strong_f = (True, strong) if m15_conf else tuple(confirmation(c15, side, cfg.strong_body_frac)[:2])   # M15 context when M5 is the trigger
     if cfg.require_m15_confirm and not m15_conf:
         ok15, _, why15 = confirmation(c15, side, cfg.strong_body_frac)
         if not ok15:
@@ -827,11 +846,13 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     if m15_conf and not m15_entry and not m5_ok:
         res["reasons"].append("M5 does not confirm the M15 candle yet")
         return res
-    if cfg.m1_confirm:
+    if cfg.m1_confirm:                               # M1 / M3 is OBSERVATION only: it is reported, never a condition (M1_CONFIRM_BLOCK=1 restores the old gate)
         ok_m1, why_m1 = m1_m3_agree(m1, side)
         if not ok_m1:
-            res["reasons"].append(why_m1)
-            return res
+            if os.environ.get("M1_CONFIRM_BLOCK") == "1":
+                res["reasons"].append(why_m1)
+                return res
+            rep["m1_note"] = "M1/M3 does not agree yet (observation only, not a condition): " + str(why_m1)
     if m15_entry:
         rep["m5_precision"] = (f"M5 {'agrees' if m5_ok else 'does not agree yet'}"
                                f"{' (strong)' if m5_strong else ''}: precision only, never a trigger")
@@ -1092,7 +1113,7 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
             checks["htf"], mode, scope,
             mss=bool(rev["event"] and seq_ok) or any(e["mss"] for e in recent_ev),
             bos=any(e["type"] == "BOS" for e in recent_ev), zone_event=any(z.get("event") for z in fo_hit),
-            zones=fo_hit, retested=bool(tested), m15_strong=strong, m5_ok=m5_ok, m5_strong=m5_strong,
+            zones=fo_hit, retested=bool(tested), m15_strong=m15_strong_f, m5_ok=m5_ok, m5_strong=m5_strong, m15_ok=m15_ok_f,
             sr_hit=bool(sr_hit))
     else:
         parts, score100 = score_breakdown(
@@ -1130,6 +1151,7 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     res["action"] = side.upper()
     res["setup"] = {"side": side, "entry": entry, "sl": sl, "tp": tp, "mode": mode,
                     "bar_time": int(last["time"].timestamp()), "cost": cost,
+                    "confirm_tf": tf_label, "confirm_bar_time": int(primary["time"].timestamp()) if hasattr(primary.get("time"), "timestamp") else None,
                     "cost_note": note, "strong_confirmation": strong, "uses": uses,
                     "zones": [z["name"] for z in tested], "htf": rep["htf"],
                     "invalidation": invalidation, "profile": cfg.profile, "late_confirmation_s": late_age,

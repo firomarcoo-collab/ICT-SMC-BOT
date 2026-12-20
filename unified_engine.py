@@ -172,6 +172,20 @@ def _bar_ts(bar_time):
         return None
 
 
+CONF_SEC = {"M5": 300, "M15": 900}
+
+
+def confirm_close_ts(m):
+    """When the candle that gave the final confirmation closed. A main signal carries `confirm_tf` (M5 / M15) and `confirm_bar_time` (that candle's open);
+    an older record without them is read as before (its bar_time + the M15 length)."""
+    sec = CONF_SEC.get(str(m.get("confirm_tf") or "").upper())
+    cb = m.get("confirm_bar_time")
+    if sec and cb is not None and _bar_ts(cb) is not None:
+        return _bar_ts(cb) + sec
+    t = _bar_ts(m.get("bar_time"))
+    return None if t is None else t + TF_SEC["main"]
+
+
 def candle_closed(bar_time, tf_sec, now_ts):
     """True only when the candle that opened at bar_time has already finished (an unfinished candle never counts)."""
     t = _bar_ts(bar_time)
@@ -316,7 +330,8 @@ def record_main(market, setup, report, now_ts, sid, checks=None, decision_id=Non
     """The main SELECTIVE chain produced a signal. Refused when its M15 candle is not closed. The mandatory conditions come from the
     chain's own checks and are re-verified in decide()."""
     market = _canon(market)
-    if not candle_closed(setup.get("bar_time"), TF_SEC["main"], now_ts):
+    cts = confirm_close_ts(setup)
+    if cts is None or now_ts < cts:                                # the confirmation candle (M5; M15 for BTCUSD / GBPJPY) must have closed
         return False
     d = _load()
     d["main"][market] = {"side": setup["side"], "ts": int(now_ts), "id": str(sid or f"{market}-{setup.get('bar_time')}"),
@@ -324,6 +339,7 @@ def record_main(market, setup, report, now_ts, sid, checks=None, decision_id=Non
                          "early_exit": setup.get("early_exit"), "score100": setup.get("score100"),
                          "trends": setup.get("trends") or {}, "report": report or {}, "checks": dict(checks or {}),
                          "parts": dict(setup.get("score_parts") or {}), "bar_time": setup.get("bar_time"),
+                         "confirm_tf": setup.get("confirm_tf"), "confirm_bar_time": setup.get("confirm_bar_time"),
                          "decision_id": decision_id, "setup": setup,
                          "invalidation": {"reference": setup.get("entry"), "hard_sl": setup["sl"], "level": setup.get("early_exit"),
                                           "timeframe": "M15 close", "zone": setup.get("zone")}}
@@ -494,9 +510,9 @@ def _decide(market, now_ts=None, d=None):
         return out
     lim = fresh_limit(market)
     if lim and main["id"] not in d["sent"] and main.get("bar_time") is not None:
-        age = now_ts - (_bar_ts(main["bar_time"]) + TF_SEC["main"])
+        age = now_ts - confirm_close_ts(main)
         if age > lim:                                              # an expired confirmation is never issued as a new entry
-            out["reasons"].append(f"confirmation expired: the M15 confirmation candle closed {age}s ago (limit {lim}s); "
+            out["reasons"].append(f"confirmation expired: the {main.get('confirm_tf') or 'M15'} confirmation candle closed {age}s ago (limit {lim}s); "
                                   "a new valid setup and confirmation are required")
             out["expired"] = True
             return out
@@ -665,6 +681,11 @@ def _flags_line(res):
         return "Extra quality checks: unavailable"
 
 
+def _confirm_tf_line(res):
+    tf = (res.get("main") or {}).get("confirm_tf")
+    return f"Confirmation TF: {tf}" if tf else ""
+
+
 def _counter_line(res):
     """Clear warning on a counter-H1 CONFIRMED signal (empty line otherwise: the alert layout does not change for aligned signals)."""
     ct = res.get("counter_trend")
@@ -714,6 +735,7 @@ def format_alert(res, digits=2, now_ts=None):
         _agreement_line(res, now_ts),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
         f"Signal time: {_utc(now_ts)}",
+        _confirm_tf_line(res),
         _counter_line(res),
         (f"⚠️ Feed delayed up to {FEED_LAG[_canon(res['market'])] // 60} min (free futures quotes): check the LIVE price and the zone in MT5 before entering."
          if FEED_LAG.get(_canon(res["market"])) else ""),
@@ -1041,7 +1063,7 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
                                           "invalidation": m.get("invalidation"), "entry": m["entry"], "tp1": m.get("tp1"), "tp2": m["tp2"],
                                           "grade": proto_grade, "agree": _agree_short(res, now_ts), "score": res["score"],
-                                          "counter_trend": bool(res.get("counter_trend")), **_ai(res, now_ts), **proto_extra}
+                                          "counter_trend": bool(res.get("counter_trend")), "confirm_tf": (res["main"].get("confirm_tf") or None), **_ai(res, now_ts), **proto_extra}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else "") + proto_text, "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
                 d["active"][res["id"]]["text"] = alert["text"][:6000]         # the app shows the full analysis of each trade
