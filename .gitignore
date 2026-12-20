@@ -45,3 +45,4 @@ android/app/src/main/assets/bot/
 android/local.properties
 opportunity_audit.jsonl
 investing_news_cache.json
+candles_export/
