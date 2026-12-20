@@ -260,6 +260,6 @@ def test_no_secret_or_runtime_files_are_tracked():
 def test_micro_fvg_is_ignored():
     """Found on the real XAUUSD M5 export: gaps of a few cents were listed as FVGs. Below FVG_MIN_ATR x ATR a gap is noise."""
     bars = [bar(100 + (i % 2) * 2, 103 + (i % 2) * 2, 99 + (i % 2) * 2, 101 + (i % 2) * 2, i) for i in range(30)]
-    bars += [bar(101, 101.5, 100.5, 101.2), bar(101.2, 101.3, 101.0, 101.25), bar(101.4, 101.9, 101.30, 101.8)]      # a 0.05 gap on an ATR of about 3
+    bars += [bar(101, 101.5, 100.5, 101.2), bar(101.2, 101.3, 101.0, 101.25), bar(101.6, 101.9, 101.55, 101.8)]      # a 0.05 gap (101.5 to 101.55) on an ATR of about 3
     assert [g for g in sk.fvg_scan(bars) if g["index"] == len(bars) - 2] == []
     assert any(g["index"] == len(bars) - 2 for g in sk.fvg_scan(bars, min_atr=0))
