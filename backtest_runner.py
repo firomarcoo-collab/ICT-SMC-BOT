@@ -34,6 +34,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+import markets as mk
 import selective as sl
 from signal_store import SignalStore
 
@@ -41,6 +42,46 @@ WINDOW = 300          # candles per timeframe shown to the engine, same as the l
 MIN_TRADES = 200      # minimum sample per market before the numbers mean anything
 TF_MINUTES = {"m5": 5, "m15": 15, "h1": 60, "h4": 240, "d1": 1440}
 _FIELDS = ("time", "open", "high", "low", "close")
+
+
+# ===== Spreads and the market clock =====
+# Default spreads (PRICE units) used only when the command line gives none. They are ASSUMPTIONS, not your broker's numbers: the report prints each one with its
+# source ("default" or "cli"), so a result is never read as if the real spread were known.
+DEFAULT_SPREADS = {"xau": 0.26, "btc": 20.0, "fx": 0.00012, "fx_jpy": 0.012}
+
+
+def spread_category(market):
+    m = mk.canonical(market)
+    if m.startswith("XAU"):
+        return "xau"
+    if mk.is_crypto(m):
+        return "btc"
+    if len(m) == 6 and m.isalpha():
+        return "fx_jpy" if "JPY" in m else "fx"
+    return None                                                   # indices / others: --spread or WAIT (spread unknown)
+
+
+def resolve_spread(market, spread=None, spread_xau=None, spread_btc=None, spread_fx=None):
+    """(value, source). Priority: --spread, then the per-category option, then the declared default. Indices without --spread stay None (the engine WAITs)."""
+    if spread is not None:
+        return spread, "cli --spread"
+    cat = spread_category(market)
+    given = {"xau": spread_xau, "btc": spread_btc, "fx": spread_fx, "fx_jpy": None if spread_fx is None else spread_fx * 100}.get(cat)
+    if given is not None:
+        return given, f"cli --spread-{cat.split('_')[0]}" + (" (x100 for JPY pairs)" if cat == "fx_jpy" else "")
+    if cat:
+        return DEFAULT_SPREADS[cat], f"default assumption ({cat})"
+    return None, "unknown (no --spread: the engine will WAIT)"
+
+
+def step_policy(market, now_ts, weekend="skip", weekend_crypto=True):
+    """'open' | 'closed' | 'marked'. Crypto stays 24/7 while weekend_crypto is on; every other market follows markets.weekend_closed:
+    weekend='skip' drops those steps, 'mark' evaluates them but flags the trades, 'allow' ignores the weekend."""
+    if mk.is_crypto(market):
+        return "open" if weekend_crypto or not mk.weekend_closed(now_ts) else "closed"
+    if weekend == "allow" or not mk.weekend_closed(now_ts):
+        return "open"
+    return "marked" if weekend == "mark" else "closed"
 
 
 # ===== Loading =====
@@ -162,15 +203,25 @@ def simulate(setup, future, cost):
     return None
 
 
-def replay(market, data, cfg=None, spread=None, commission=None, start=120, progress=None):
-    """Bar-by-bar replay. Returns {'trades': [...], 'blocked': Counter, 'evaluated': n, 'signals': n}.
-    `commission` is a price amount per round trip in the instrument's price units, like `spread`."""
+def confirmation_wait(market, cfg, now_ts):
+    """Seconds since the last CLOSED confirmation candle (M5, or M15 for BTCUSD / GBPJPY), by the candle's real close stamp. The live bot only issues an entry
+    while that candle is fresh (cfg.max_signal_age); a replay step that falls between two M15 closes is simply 'waiting for the confirmation close', not a rejection."""
+    sec = 900 if sl.confirm_tf_for(market, cfg) == "m15" else 300
+    return int(now_ts) - int(now_ts) // sec * sec, sec
+
+
+def replay(market, data, cfg=None, spread=None, commission=None, start=120, progress=None, weekend="skip", weekend_crypto=True):
+    """Bar-by-bar replay. Returns {'trades': [...], 'blocked': Counter, 'evaluated': n, 'signals': n, 'steps': n, 'waiting_confirmation': n,
+    'market_closed': n, 'weekend_marked': n}. `commission` is a price amount per round trip in the instrument's price units, like `spread`.
+    A step is 'waiting_confirmation' when no confirmation candle closed within cfg.max_signal_age before it (M15 markets: 2 of every 3 M5 steps); such steps are
+    counted apart and the engine is not asked, so they never look like rejections."""
     cfg = cfg or sl.SelectiveConfig()
     cfg = sl.SelectiveConfig(**{**cfg.__dict__, "allow_historical": True})
     series = {tf: _Series(data[tf], m) for tf, m in TF_MINUTES.items() if data.get(tf)}
     m5 = data["m5"]
     store = SignalStore(path=None, ttl=10 ** 9, log_path=None)   # in memory, no expiry: the replay closes trades itself
     trades, blocked, evaluated = [], Counter(), 0
+    steps = waiting = closed = marked = 0
     open_trade = None                                             # {'close_ts', 'state'}
     for i in range(start, len(m5) - 1):
         now = int(m5[i]["time"].timestamp()) + 300 + 20
@@ -181,8 +232,19 @@ def replay(market, data, cfg=None, spread=None, commission=None, start=120, prog
             continue
         if progress and i % 5000 == 0:
             progress(i, len(m5))
+        steps += 1
+        pol = step_policy(market, now, weekend, weekend_crypto)
+        if pol == "closed":
+            closed += 1
+            continue
+        age, _sec = confirmation_wait(market, cfg, now)
+        if age > cfg.max_signal_age:
+            waiting += 1
+            continue
         view = {tf: s.at(now) for tf, s in series.items()}
         evaluated += 1
+        if pol == "marked":
+            marked += 1
         res = sl.process(market, view, now, store, cfg, spread, commission, "HISTORICAL")
         if res["action"] == "WAIT":
             blocked[_reason_key(res)] += 1
@@ -197,8 +259,9 @@ def replay(market, data, cfg=None, spread=None, commission=None, start=120, prog
         open_trade = {"close_ts": close_ts, "state": "TP_HIT" if result == "win" else "SL_HIT"}
         trades.append({"time": int(m5[i]["time"].timestamp()), "market": market, "side": setup["side"],
                        "mode": setup.get("mode"), "result": result, "R": r,
-                       "score100": setup.get("score100"), "bars": used})
-    return {"trades": trades, "blocked": blocked, "evaluated": evaluated, "signals": len(trades)}
+                       "score100": setup.get("score100"), "bars": used, "weekend": pol == "marked"})
+    return {"trades": trades, "blocked": blocked, "evaluated": evaluated, "signals": len(trades), "steps": steps, "waiting_confirmation": waiting,
+            "market_closed": closed, "weekend_marked": marked}
 
 
 def _reason_key(res):
@@ -273,6 +336,11 @@ def full_report(market, result, bars_info):
                      for k in sorted({score_bucket(t) for t in trades})},
         "out_of_sample": split_report(trades), "walk_forward_windows": windows_report(trades),
         "why_blocked_top10": result["blocked"].most_common(10),
+        "why_blocked_share": [(why, n, round(100.0 * n / max(1, sum(result["blocked"].values())), 1)) for why, n in result["blocked"].most_common(10)],
+        "steps": result.get("steps"), "waiting_confirmation": result.get("waiting_confirmation", 0), "market_closed_steps": result.get("market_closed", 0),
+        "weekend_marked_steps": result.get("weekend_marked", 0), "weekend_marked_trades": sum(1 for t in trades if t.get("weekend")),
+        "engine": "selective (main chain only)",
+        "unified": "NOT replayed: the unified CONFIRMED needs the live votes of the three strategies, which candles alone cannot recreate",
         "sample_ok": len(trades) >= MIN_TRADES,
         "warning": (f"{len(trades)} trades: below the {MIN_TRADES} minimum, so these numbers are NOT "
                     "evidence of anything" if len(trades) < MIN_TRADES else
@@ -284,7 +352,11 @@ def format_report(rep):
     o = rep["overall"]
     lines = [f"BACKTEST {rep['market']}  ({rep['data'].get('from')} -> {rep['data'].get('to')}, "
              f"{rep['data'].get('m5_bars')} M5 bars, profile {rep['engine_profile']})",
-             f"Evaluated {rep['evaluated_candles']} candles, {rep['signals']} signals.",
+             f"Engine: {rep['engine']}. Unified engine: {rep['unified']}.",
+             f"Steps {rep['steps']}: evaluated {rep['evaluated_candles']}, waiting for the confirmation candle to close {rep['waiting_confirmation']} (not a rejection), "
+             f"market closed {rep['market_closed_steps']}, weekend-marked {rep['weekend_marked_steps']} ({rep['weekend_marked_trades']} trades). Signals: {rep['signals']}.",
+             f"Spread: {rep['data'].get('spread')} ({rep['data'].get('spread_source')}), commission {rep['data'].get('commission')}, weekend policy {rep['data'].get('weekend')}"
+             f", weekend crypto {'24/7' if rep['data'].get('weekend_crypto') else 'follows the weekend'}.",
              "WARNING: " + rep["warning"]]
     if o["n"]:
         pf = "n/a" if o["profit_factor"] is None else f"{o['profit_factor']:.2f}"
@@ -299,8 +371,8 @@ def format_report(rep):
                      f"Out-of-sample n={oos['out_of_sample']['n']} {oos['out_of_sample'].get('total_R', 0):+.1f}R")
         wf = rep["walk_forward_windows"]
         lines.append(f"Time windows profitable: {wf['profitable_windows']}/{len(wf['windows'])}")
-    lines.append("Why signals were blocked (top):")
-    lines += [f"  {n:>6}  {why}" for why, n in rep["why_blocked_top10"]]
+    lines.append("Why signals were blocked (top, share of the rejected evaluations):")
+    lines += [f"  {n:>6}  {pct:>5.1f}%  {why}" for why, n, pct in rep["why_blocked_share"]]
     return "\n".join(lines)
 
 
@@ -312,7 +384,14 @@ def main(argv=None):
     ap.add_argument("--m5", required=True, help="CSV of M5 candles")
     ap.add_argument("--d1", help="optional CSV of D1 candles (else built from M5)")
     ap.add_argument("--tz-offset", type=float, default=0.0, help="hours the CSV clock is ahead of UTC")
-    ap.add_argument("--spread", type=float, default=None, help="spread in PRICE units (None = unknown -> WAIT)")
+    ap.add_argument("--spread", type=float, default=None, help="spread in PRICE units, overrides the per-market options below")
+    ap.add_argument("--spread-xau", type=float, default=None, help=f"gold spread (default assumption {DEFAULT_SPREADS['xau']})")
+    ap.add_argument("--spread-btc", type=float, default=None, help=f"BTCUSD spread (default assumption {DEFAULT_SPREADS['btc']})")
+    ap.add_argument("--spread-fx", type=float, default=None, help=f"forex spread (default assumption {DEFAULT_SPREADS['fx']}; JPY pairs use x100)")
+    ap.add_argument("--weekend", choices=("skip", "mark", "allow"), default="skip",
+                    help="non-crypto markets on the weekend: skip (default) | mark (evaluate, flag the trades) | allow (ignore the weekend)")
+    ap.add_argument("--allow-weekend-crypto", action=argparse.BooleanOptionalAction, default=True,
+                    help="BTCUSD stays 24/7 (default on); --no-allow-weekend-crypto makes it follow the weekend too")
     ap.add_argument("--commission", type=float, default=0.0, help="commission per round trip, price units")
     ap.add_argument("--profile", default="strict", choices=list(sl.PROFILES))
     ap.add_argument("--out", help="write the full report as JSON")
@@ -324,11 +403,13 @@ def main(argv=None):
     if problems:
         print(f"{len(problems)} bad rows skipped, first: {problems[0]}", file=sys.stderr)
     cfg = sl.make_config(a.profile)
-    result = replay(a.market, build_data(m5, d1), cfg, a.spread, a.commission,
-                    progress=lambda i, n: print(f"  {i}/{n}", file=sys.stderr))
+    spread, spread_source = resolve_spread(a.market, a.spread, a.spread_xau, a.spread_btc, a.spread_fx)
+    result = replay(a.market, build_data(m5, d1), cfg, spread, a.commission,
+                    progress=lambda i, n: print(f"  {i}/{n}", file=sys.stderr), weekend=a.weekend, weekend_crypto=a.allow_weekend_crypto)
     info = {"from": m5[0]["time"].strftime("%Y-%m-%d"), "to": m5[-1]["time"].strftime("%Y-%m-%d"),
             "m5_bars": len(m5), "bad_rows": len(problems), "tz_offset_hours": a.tz_offset,
-            "spread": a.spread, "commission": a.commission, "profile": a.profile}
+            "spread": spread, "spread_source": spread_source, "commission": a.commission, "profile": a.profile,
+            "weekend": a.weekend, "weekend_crypto": a.allow_weekend_crypto}
     rep = full_report(a.market, result, info)
     print(format_report(rep))
     if a.out:
