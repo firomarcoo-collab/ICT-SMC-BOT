@@ -210,7 +210,13 @@ def confirmation_wait(market, cfg, now_ts):
     return int(now_ts) - int(now_ts) // sec * sec, sec
 
 
-def replay(market, data, cfg=None, spread=None, commission=None, start=120, progress=None, weekend="skip", weekend_crypto=True):
+def warmup_bars(cfg):
+    """M5 bars the replay must skip so every timeframe has the engine's minimum of closed candles (H4 needs min_bars['h4'] x 4 h, about 6.7 days). Before that
+    the engine can only answer 'not enough closed H4 candles': a property of the test's start, not of the strategy."""
+    return max(int(cfg.min_bars.get(tf, 0)) * TF_MINUTES[tf] // 5 for tf in TF_MINUTES if tf in cfg.min_bars) + 12
+
+
+def replay(market, data, cfg=None, spread=None, commission=None, start=120, progress=None, weekend="skip", weekend_crypto=True, auto_warmup=True):
     """Bar-by-bar replay. Returns {'trades': [...], 'blocked': Counter, 'evaluated': n, 'signals': n, 'steps': n, 'waiting_confirmation': n,
     'market_closed': n, 'weekend_marked': n}. `commission` is a price amount per round trip in the instrument's price units, like `spread`.
     A step is 'waiting_confirmation' when no confirmation candle closed within cfg.max_signal_age before it (M15 markets: 2 of every 3 M5 steps); such steps are
@@ -219,6 +225,8 @@ def replay(market, data, cfg=None, spread=None, commission=None, start=120, prog
     cfg = sl.SelectiveConfig(**{**cfg.__dict__, "allow_historical": True})
     series = {tf: _Series(data[tf], m) for tf, m in TF_MINUTES.items() if data.get(tf)}
     m5 = data["m5"]
+    warm = warmup_bars(cfg) if auto_warmup else 0
+    start = max(start, warm) if len(m5) > warm + 200 else start        # a file too short to warm up keeps the old start (the reasons then say so)
     store = SignalStore(path=None, ttl=10 ** 9, log_path=None)   # in memory, no expiry: the replay closes trades itself
     trades, blocked, evaluated = [], Counter(), 0
     steps = waiting = closed = marked = 0
@@ -260,7 +268,7 @@ def replay(market, data, cfg=None, spread=None, commission=None, start=120, prog
         trades.append({"time": int(m5[i]["time"].timestamp()), "market": market, "side": setup["side"],
                        "mode": setup.get("mode"), "result": result, "R": r,
                        "score100": setup.get("score100"), "bars": used, "weekend": pol == "marked"})
-    return {"trades": trades, "blocked": blocked, "evaluated": evaluated, "signals": len(trades), "steps": steps, "waiting_confirmation": waiting,
+    return {"trades": trades, "blocked": blocked, "evaluated": evaluated, "signals": len(trades), "steps": steps, "waiting_confirmation": waiting, "warmup_bars_skipped": start,
             "market_closed": closed, "weekend_marked": marked}
 
 
@@ -337,7 +345,7 @@ def full_report(market, result, bars_info):
         "out_of_sample": split_report(trades), "walk_forward_windows": windows_report(trades),
         "why_blocked_top10": result["blocked"].most_common(10),
         "why_blocked_share": [(why, n, round(100.0 * n / max(1, sum(result["blocked"].values())), 1)) for why, n in result["blocked"].most_common(10)],
-        "steps": result.get("steps"), "waiting_confirmation": result.get("waiting_confirmation", 0), "market_closed_steps": result.get("market_closed", 0),
+        "steps": result.get("steps"), "warmup_bars_skipped": result.get("warmup_bars_skipped"), "waiting_confirmation": result.get("waiting_confirmation", 0), "market_closed_steps": result.get("market_closed", 0),
         "weekend_marked_steps": result.get("weekend_marked", 0), "weekend_marked_trades": sum(1 for t in trades if t.get("weekend")),
         "engine": "selective (main chain only)",
         "unified": "NOT replayed: the unified CONFIRMED needs the live votes of the three strategies, which candles alone cannot recreate",
@@ -353,6 +361,7 @@ def format_report(rep):
     lines = [f"BACKTEST {rep['market']}  ({rep['data'].get('from')} -> {rep['data'].get('to')}, "
              f"{rep['data'].get('m5_bars')} M5 bars, profile {rep['engine_profile']})",
              f"Engine: {rep['engine']}. Unified engine: {rep['unified']}.",
+             f"Warm-up: the first {rep['warmup_bars_skipped']} M5 bars are skipped so H4 has its minimum candles (not part of the result).",
              f"Steps {rep['steps']}: evaluated {rep['evaluated_candles']}, waiting for the confirmation candle to close {rep['waiting_confirmation']} (not a rejection), "
              f"market closed {rep['market_closed_steps']}, weekend-marked {rep['weekend_marked_steps']} ({rep['weekend_marked_trades']} trades). Signals: {rep['signals']}.",
              f"Spread: {rep['data'].get('spread')} ({rep['data'].get('spread_source')}), commission {rep['data'].get('commission')}, weekend policy {rep['data'].get('weekend')}"

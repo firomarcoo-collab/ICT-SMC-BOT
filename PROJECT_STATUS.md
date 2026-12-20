@@ -326,3 +326,7 @@ Not tested on live data or a phone; no performance claim. Full suite 872 tests.
 - Counter-H1 CONFIRMED now also needs a NAMED liquidity target (room < 99, >= 2.0x the stop) and R:R to TP2 >= 2.0 (`COUNTER_MIN_RR`), plus the existing warning.
 - Final gate also checks the reported strategy votes (SMC / Scalper must be CONFIRMED; a conflicting Pulse stops a counter-H1 entry).
 - `opportunity_audit.jsonl` rows carry `category`: TIME_MARKET (MARKET_CLOSED, WAITING_CONFIRMATION_CANDLE, TTL_EXPIRED, FEED_LATE, NEWS_BLOCK), TECHNICAL (LOW_RR, INVALIDATION_MISMATCH, LOW_SCORE, COUNTER_H1_GATED, NO_CONFIRM_CANDLE, SPREAD_TOO_WIDE, MODULES ...), HOUSEKEEPING (DUPLICATE_SUPPRESSED). "Too old confirmation candle" is now WAITING_CONFIRMATION_CANDLE; NO_CONFIRM_CANDLE means a bad candle.
+
+## 20 Dec 2026 (night 3) - backtest warm-up
+- The 20.5% "not enough closed H4 candles" in the BTCUSD 30-day backtest was the TEST's warm-up (H4 needs 40 candles = 6.7 days), not the strategy. `backtest_runner.replay` now skips that warm-up automatically (`auto_warmup`, reported as "Warm-up: the first N M5 bars are skipped").
+- First run with the candle-quality rules (BTCUSD, 30 days): 1 signal (was 2). The doji rule (body < 25% of the range) is now the top first-reason (21.6% of rejections) and the extreme tail 5.9%: it is a parameter (CONFIRM_MIN_BODY) that has NOT been tuned or validated; 1-2 trades prove nothing.

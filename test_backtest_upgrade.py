@@ -136,3 +136,13 @@ def test_export_days_path_uses_history(tmp_path):
         return [{"time": datetime.fromtimestamp(1_800_000_000 + 300 * i, tz=timezone.utc), "open": 1, "high": 2, "low": 0.5, "close": 1.5} for i in range(4)], ["note"]
     done, problems = ex.export(["BTCUSD"], str(tmp_path), ("5m",), days=7, history_fn=fake)
     assert done[0][1] == 4 and problems == ["BTCUSD note"]
+
+
+def test_warmup_is_skipped_so_missing_h4_candles_are_not_counted_as_rejections():
+    cfg = RELAXED
+    assert br.warmup_bars(cfg) >= 40 * 240 // 5
+    r = br.replay("XAUUSD", br.build_data(walk(2600)), cfg, spread=0.3, weekend="allow")
+    assert r["warmup_bars_skipped"] >= br.warmup_bars(cfg)
+    assert not any("not enough closed" in k for k in r["blocked"])
+    old = br.replay("XAUUSD", br.build_data(walk(2600)), cfg, spread=0.3, weekend="allow", auto_warmup=False)
+    assert any("not enough closed" in k for k in old["blocked"])
