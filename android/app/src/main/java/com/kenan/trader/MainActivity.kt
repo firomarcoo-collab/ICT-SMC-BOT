@@ -456,6 +456,29 @@ class MainActivity : Activity() {
         if (rn.isNotEmpty() && rn != "null") c.addView(tv("⚠ $rn", 11f, GOLD))
     }
 
+    private val aiCache = HashMap<String, String>()           // one paid call per card per session: the answer is kept until the app closes
+
+    /** «تحليل AI»: optional on-demand Claude analysis with the user's own key (Settings). No key / no internet = «AI: N/A», nothing else changes. */
+    private fun addAiButton(c: LinearLayout, o: JSONObject) {
+        val id = o.optString("id").ifEmpty { o.optString("market") + o.optString("entry") }
+        val out = tv(aiCache[id] ?: "", 12f, TEXT).apply { setPadding(0, dp(4), 0, 0); visibility = if (aiCache.containsKey(id)) View.VISIBLE else View.GONE }
+        val btn = chip("🤖 تحليل AI", false) {}
+        btn.setOnClickListener {
+            val key = prefs.getString("ANTHROPIC_API_KEY", "") ?: ""
+            if (key.isBlank()) { out.text = "AI: N/A — أضف مفتاح Claude في الإعدادات (اختياري، مدفوع من حسابك)"; out.visibility = View.VISIBLE; return@setOnClickListener }
+            if (aiCache.containsKey(id)) { out.text = aiCache[id]; out.visibility = View.VISIBLE; return@setOnClickListener }
+            out.text = "جارٍ التحليل…"; out.visibility = View.VISIBLE; btn.isEnabled = false
+            AiAnalyzer.analyze(key, o) { text, ok ->
+                runOnUiThread {
+                    if (ok) aiCache[id] = text
+                    out.text = text; btn.isEnabled = true
+                }
+            }
+        }
+        c.addView(btn)
+        c.addView(out)
+    }
+
     private fun tradeCard(o: JSONObject, closed: Boolean): View {
         val buy = o.optString("side") == "buy"
         val st = o.optString("state")
@@ -468,6 +491,7 @@ class MainActivity : Activity() {
         if (isHigh(o)) head.addView(badge("★ توافق عالٍ", GREEN, ONACC))
         c.addView(head)
         addAiBlock(c, o)
+        addAiButton(c, o)
         val label = when (st) {
             "CONFIRMED" -> if (o.optBoolean("valid")) "مؤكدة وصالحة للدخول (أمر سوق بيدك)" else "مؤكدة، انتهت مهلة الدخول (تابع إدارتها فقط)"
             "WARNING" -> "تحذير: التأكيد ضعف، أدِرها بنفسك"
@@ -978,6 +1002,27 @@ class MainActivity : Activity() {
         addField(c, "ALERT_LANG", "لغة التنبيهات: ar أو en", "en")
         c.addView(tv("تُحفظ الإعدادات عند الضغط على «تفعيل». أوقف البوت ثم فعّله ليأخذ التغيير.", 11f, MUTED).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(c)
+
+        val ai = card()
+        ai.addView(tv("تحليل AI (اختياري)", 16f, TEXT, true))
+        ai.addView(tv("زر «تحليل AI» في بطاقة الصفقة يرسل أرقام الإشارة فقط إلى Claude ويعرض رأيًا قصيرًا. يحتاج مفتاح API خاصًا بك (مدفوع من حسابك في Anthropic، " +
+            "تكلفة تحليل واحد صغيرة جدًا لكنها ليست مجانية) ويُحفظ داخل هذا التطبيق فقط. بدون مفتاح أو إنترنت يظهر AI: N/A ولا يتأثر شيء. التنبيهات فقط، لا تنفيذ.", 12f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+        val keyBox = EditText(this).apply {
+            hint = "مفتاح Claude API (يبدأ بـ sk-ant-)"
+            setText(prefs.getString("ANTHROPIC_API_KEY", ""))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            textSize = 13f; setTextColor(TEXT); setHintTextColor(MUTED)
+            background = shape(FIELD, 12, LINE)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }
+        }
+        ai.addView(keyBox)
+        ai.addView(chip("حفظ المفتاح", true) {
+            prefs.edit().putString("ANTHROPIC_API_KEY", keyBox.text.toString().trim()).apply()
+            aiCache.clear()
+            android.widget.Toast.makeText(this, if (keyBox.text.isBlank()) "تم حذف المفتاح" else "تم حفظ المفتاح", android.widget.Toast.LENGTH_SHORT).show()
+        })
+        col.addView(ai)
 
         val look = card()
         look.addView(tv("المظهر", 16f, TEXT, true))
