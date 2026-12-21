@@ -252,6 +252,8 @@ YAHOO_HOSTS = ("query1.finance.yahoo.com", "query2.finance.yahoo.com")
 FALLBACK_SECONDS = 1800
 _STICKY = {}  # primary symbol -> (fallback symbol, until timestamp)
 _CACHE = {}
+LAST_FETCH = {}      # (source, id, tf) -> {'ts': when the data was downloaded, 'cached': True when the last get_candles served the cache}
+DATA_HEALTH = {}     # market name -> data_integrity.assess(...) of the latest scan (live / cache / stale, age, problems)
 CACHE_TTL = 45  # seconds: the engines share one download per symbol and timeframe
 
 
@@ -281,9 +283,11 @@ def get_candles(inst, tf="5m"):
     key = (inst["source"], inst["id"], tf)
     hit = _CACHE.get(key)
     if hit and _cache_fresh(tf, hit[0], time.time()):
+        LAST_FETCH[key] = {"ts": hit[0], "cached": True}
         return list(hit[1])
     candles = _fetch_candles(inst, tf)
     _CACHE[key] = (time.time(), candles)
+    LAST_FETCH[key] = {"ts": _CACHE[key][0], "cached": False}
     return list(candles)
 
 
@@ -892,6 +896,23 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
             except Exception as e:
                 log.info("selective: optional %s data for %s unavailable: %s", tf, name, e)
     status = selective.data_status(inst["source"], data.get("m5"), 300, now_ts, connected)
+    try:                                                              # price sanity + stamp (live / cache / stale), shown on every card and alert of this market
+        import app_snapshot
+        import data_integrity
+        _lf = LAST_FETCH.get((inst["source"], inst["id"], "5m"), {})
+        _prev = ((app_snapshot._load().get("prices") or {}).get(market) or {})
+        _prev = {"price": _prev.get("price"), "ts": _prev.get("ts")} if (_prev.get("feed") or {}).get("ok") else None
+        _sticky = _STICKY.get(inst["id"])
+        _h = data_integrity.assess(market, data.get("m5") if connected else None, now_ts, f"{inst['source']}:{inst['id']}", _lf.get("ts"), _lf.get("cached", False),
+                                   feed_lag_sec(name), _prev, bool(_sticky and time.time() < _sticky[1]), markets.market_open(market, now_ts))
+        if not connected:
+            _h["problems"].append("feed unreachable")
+        DATA_HEALTH[name] = _h
+        DATA_HEALTH[market] = _h
+        app_snapshot.record_feed(market, _h)
+        unified_engine.FEED_BAD[market] = "; ".join(_h["problems"]) if not _h["ok"] else ""
+    except Exception as e:                                            # noqa: BLE001
+        log.info("data integrity check skipped for %s: %s", name, e)
     if status != "LIVE":
         rejections.log(market, None, "BLOCKED", [f"data {status}"], now_ts)
         return f"{name}: SELECTIVE WAIT (data {status})", None, False
@@ -902,7 +923,7 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
                    "h4": selective.closed_only(data["h4"], 14400, now_ts)}
             try:                                                      # the Android app's home screen: last price and the measured journal numbers
                 import app_snapshot
-                app_snapshot.record_price(market, _cd["m15"], now_ts)
+                app_snapshot.record_price(market, _cd["m15"], now_ts, DATA_HEALTH.get(market))
                 app_snapshot.record_stats(os.environ.get("RESULTS_FILE", tracker.DEFAULT_CSV), now_ts)
                 app_snapshot.record_trades(os.environ.get("RESULTS_FILE", tracker.DEFAULT_CSV), now_ts)
             except Exception:                                         # noqa: BLE001
@@ -1200,6 +1221,17 @@ def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=
     circle in the notification and Telegram text, and the phone's notification light).
     alert=True (trade management: move the stop, reinforcement) shows a phone notification and plays
     the same tone as an entry (MANAGE_SOUND=0 makes it silent); plain info messages stay silent."""
+    try:                                                              # data stamp on every alert; stale / implausible data is never an entry
+        import data_integrity
+        _mk = next((n for n in DATA_HEALTH if n in text and n in INSTRUMENTS), None)
+        if _mk:
+            _line = data_integrity.label(DATA_HEALTH[_mk])
+            if _line:
+                text = text.rstrip() + "\n" + _line
+            if entry and not DATA_HEALTH[_mk].get("ok") and DATA_HEALTH[_mk].get("status") != "closed":
+                entry, decision_id = False, None
+    except Exception:                                                 # noqa: BLE001
+        pass
     emoji, ansi, led = style_for(text, side)
     print(f"{ansi}{text}\033[0m" if ansi else text, flush=True)
     if alert and not entry and not side and not emoji and os.environ.get("MANAGE_NOTIFY", "0") != "1":

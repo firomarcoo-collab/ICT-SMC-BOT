@@ -383,9 +383,29 @@ class MainActivity : Activity() {
         weekly.addView(tv("أرقام سجل البوت فقط، وعدد قليل من الصفقات لا يكفي للحكم.", 11f, MUTED))
     }
 
+    private var pricesNow: JSONObject? = null
+
+    /** (text, colour) for the data stamp of a market: live / cache / stale with the candle time and the source; stale or implausible data is red and says so. */
+    private fun feedLine(f: JSONObject?, fmt: SimpleDateFormat): Pair<String, Int> {
+        if (f == null) return "مصدر السعر غير معروف (بيانات قديمة؟)" to MUTED
+        val st = f.optString("status")
+        val t = if (f.optLong("candle_ts") > 0) fmt.format(Date(f.optLong("candle_ts") * 1000)) else "?"
+        val src = f.optString("source").substringAfter(":")
+        return when {
+            st == "closed" -> "السوق مغلق · آخر سعر $t" to MUTED
+            !f.optBoolean("ok", false) -> {
+                val why = f.optJSONArray("problems")?.optString(0)?.substringBefore(":") ?: ""
+                "⚠ بيانات قديمة / غير محدثة ($why) · $t" to RED
+            }
+            st == "cache" -> "📡 مخزّن (cache) · $src · $t" to GOLD
+            else -> "📡 حي · $src · $t" to MUTED
+        }
+    }
+
     private fun renderMarkets(s: JSONObject?) {
         marketsRow.removeAllViews()
         val prices = s?.optJSONObject("prices")
+        pricesNow = prices
         if (prices == null || prices.length() == 0) {
             marketsRow.addView(tv("بانتظار أول فحص للأسواق بعد التفعيل...", 13f, MUTED).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) })
             return
@@ -409,7 +429,8 @@ class MainActivity : Activity() {
                 val ch = p.optDouble("change_pct")
                 c.addView(tv(String.format(Locale.US, "%+.2f%%", ch), 14f, if (ch >= 0) GREEN else RED, true))
             }
-            c.addView(tv("آخر شمعة مغلقة " + fmt.format(Date(p.optLong("ts") * 1000)), 10f, MUTED))
+            val fl = feedLine(p.optJSONObject("feed"), fmt)
+            c.addView(tv(fl.first, 10f, fl.second))
             marketsRow.addView(c)
         }
     }
@@ -463,6 +484,8 @@ class MainActivity : Activity() {
 
     /** Automatic assessment (rule-based, from the bot; no key, no network). A missing field shows «AI: N/A» and never breaks the card. */
     private fun addAiBlock(c: LinearLayout, o: JSONObject) {
+        val fl = feedLine(pricesNow?.optJSONObject(o.optString("market"))?.optJSONObject("feed"), SimpleDateFormat("HH:mm", Locale.US))
+        c.addView(tv(fl.first, 11f, fl.second))
         val v = o.optString("ai_verdict", "N/A").ifEmpty { "N/A" }
         val (txt, col) = when (v) {
             "APPROVE" -> "تقييم آلي: موافقة ✔" to GREEN

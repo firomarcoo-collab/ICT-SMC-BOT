@@ -51,6 +51,7 @@ def min_score():
         return float(MIN_SCORE)
 
 
+FEED_BAD = {}                       # market -> why its data is stale / implausible ('' = fine); set by ict_alerts from data_integrity
 NEWS_NOW = {}                       # market -> text of a high-impact event inside the news window (set by ict_alerts before run_market; '' / missing = none)
 CONFIRM_BARS = {}                   # market -> closed confirmation-timeframe candles (set by ict_alerts before run_market; feeds the AI package, optional)
 FEED_LAG = {}                      # market -> seconds its feed is allowed to lag (set by ict_alerts.feed_lag_sec; a Yahoo futures feed runs ~10 min behind)
@@ -1115,6 +1116,8 @@ def _final_gate(res, market, now_ts, fresh):
         m = res["main"]
         entry, sl, tp2 = m.get("entry"), m.get("sl"), m.get("tp2")
         buy = str(res.get("side")).lower() in ("buy", "long")
+        if FEED_BAD.get(_canon(market)):
+            return "FEED_LATE", "data stale / implausible: " + FEED_BAD[_canon(market)]
         if not fresh:
             return "FEED_LATE", "the data feed is late"
         if entry is None or sl is None or tp2 is None:

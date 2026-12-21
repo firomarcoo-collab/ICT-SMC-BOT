@@ -27,17 +27,34 @@ def _save(d):
     os.replace(tmp, path())
 
 
-def record_price(market, m15_closed, now_ts=None):
+def record_feed(market, stamp):
+    """The data stamp of a market (data_integrity.assess): kept next to its price so every card can say live / cache / stale and when. Never raises."""
+    try:
+        d = _load()
+        pr = d.setdefault("prices", {}).setdefault(market, {})
+        feed = {k: stamp.get(k) for k in ("status", "ok", "source", "candle_ts", "age_s", "fetched_ts", "problems", "warnings", "ts")}
+        pr["feed"] = feed
+        if stamp.get("price") is not None:
+            pr["price"] = stamp["price"]                           # the newest M5 close, not the last M15 close (up to 30 min older)
+            pr["price_ts"] = stamp.get("candle_ts")
+        _save(d)
+    except Exception:                                              # noqa: BLE001
+        pass
+
+
+def record_price(market, m15_closed, now_ts=None, feed=None):
     """Last closed M15 close and the change versus the close 24 h earlier (96 M15 bars; None when there is not enough history). Never raises."""
     try:
         if not m15_closed:
             return
         d = _load()
-        last = float(m15_closed[-1]["close"])
+        last = float(feed["price"]) if feed and feed.get("price") is not None else float(m15_closed[-1]["close"])
         prev = float(m15_closed[-97]["close"]) if len(m15_closed) >= 97 else None
         chg = round(100 * (last - prev) / prev, 2) if prev else None
         d.setdefault("prices", {})[market] = {"price": last, "change_pct": chg, "series": [round(float(b["close"]), 6) for b in m15_closed[-96:]],
-                                          "candles": [[round(float(b[k]), 6) for k in ("open", "high", "low", "close")] for b in m15_closed[-60:]], "ts": int(now_ts if now_ts is not None else time.time())}
+                                          "candles": [[round(float(b[k]), 6) for k in ("open", "high", "low", "close")] for b in m15_closed[-60:]], "ts": int(now_ts if now_ts is not None else time.time()),
+                                          "feed": ({k: feed.get(k) for k in ("status", "ok", "source", "candle_ts", "age_s", "fetched_ts", "problems", "warnings", "ts")} if feed else None),
+                                          "price_ts": feed.get("candle_ts") if feed else None}
         d["updated"] = int(now_ts if now_ts is not None else time.time())
         _save(d)
     except Exception:                                              # noqa: BLE001
