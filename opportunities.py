@@ -328,7 +328,7 @@ def sync_unified(market, now=None):
         return False
 
 
-KINDS = (("market closed", "MARKET_CLOSED"), ("spread is", "SPREAD_TOO_WIDE"), ("too old", "WAITING_CONFIRMATION_CANDLE"), ("news", "NEWS_BLOCK"), ("invalidation", "INVALIDATION_MISMATCH"), ("invalidated", "INVALIDATED"),
+KINDS = (("market closed", "MARKET_CLOSED"), ("independent evidence", "LOW_CONFLUENCE"), ("level 1", "MODULES"), ("level 2", "MODULES"), ("conflict:", "MODULES"), ("spread is", "SPREAD_TOO_WIDE"), ("too old", "WAITING_CONFIRMATION_CANDLE"), ("news", "NEWS_BLOCK"), ("invalidation", "INVALIDATION_MISMATCH"), ("invalidated", "INVALIDATED"),
          ("expired", "TTL_EXPIRED"), ("feed", "FEED_LATE"),
          ("counter-h1", "COUNTER_H1_GATED"), ("countertrend", "COUNTER_H1_GATED"), ("h1", "COUNTER_H1_GATED"), ("h4", "COUNTER_H1_GATED"),
          ("r:r", "LOW_RR"), ("reward", "LOW_RR"), ("net rr", "LOW_RR"), ("score", "LOW_SCORE"), ("points", "LOW_SCORE"),
@@ -362,11 +362,18 @@ def audit(code, market, side=None, detail="", now=None):
     try:
         import json
         path = os.environ.get("OPP_AUDIT_FILE") or "opportunity_audit.jsonl"
-        row = {"ts": int(now or time.time()), "market": _canon(market), "side": side, "code": code, "category": category(code), "detail": str(detail)[:240]}
+        row = {"ts": int(now or time.time()), "market": _canon(market), "side": side, "code": code, "category": category(code), "detail": str(detail)[:420]}
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:                                              # noqa: BLE001
         pass
+
+
+def _votes_text(v):
+    if not v:
+        return ""
+    return (f" | votes for: {', '.join(v.get('for') or []) or '-'}; against: {', '.join(v.get('against') or []) or '-'}; "
+            f"conflicts: {'; '.join(v.get('conflicts') or []) or '-'}; independent families {v.get('families')}/{v.get('needed')}")[:300]
 
 
 def note_decision(market, now=None, logger=None):
@@ -391,10 +398,10 @@ def note_decision(market, now=None, logger=None):
                 continue
             if it.get("blocked_kind") != kind or it.get("blocked_by") != (text[:200] or None):
                 if text:
-                    audit(kind, market, it["side"], f"{LABEL[it['status']]}: {text}", now)
+                    audit(kind, market, it["side"], f"{LABEL[it['status']]}: {text}" + _votes_text(dec.get("votes")), now)
                 if logger and text:
                     logger.info("opportunity %s %s %s stays %s: %s -> %s", market, it["side"], it.get("anchor"), LABEL[it["status"]], kind, text[:160])
-                it.update(blocked_by=text[:200] or None, blocked_kind=kind, blocked_ts=now, score=(dec.get("score") if text else it.get("score")))
+                it.update(blocked_by=text[:200] or None, blocked_kind=kind, blocked_ts=now, score=(dec.get("score") if text else it.get("score")), votes=dec.get("votes"))
                 changed = True
         if changed:
             _store(mod, d)

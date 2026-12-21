@@ -25,6 +25,7 @@ def isolated_defaults(monkeypatch, tmp_path):
     monkeypatch.setenv("SHADOW_FILE", str(tmp_path / "shadow_scores.jsonl"))
     monkeypatch.setenv("KENAN_V2", "0")             # the older tests pin the pre-v2 defaults; the v2 tests set KENAN_V2=1 themselves
     monkeypatch.setenv("SCORE_MODEL", "legacy")     # the older tests pin the vote-weighted score; the matrix tests set SCORE_MODEL=matrix themselves
+    monkeypatch.setenv("VOTE_DEDUPE_SCORE", "0")    # the older tests pin the full vote points; test_vote_evaluator.py switches the de-duplication on
     monkeypatch.setenv("STOP_ATR_MULT", "legacy")   # older tests pin the per-class 0.5/0.7 ATR buffer; test_dynamic_stop sets it itself
     monkeypatch.setenv("FETCH_RETRIES", "0")        # no sleeping retries in tests; test_fetch_retry sets its own
     monkeypatch.setenv("FIB_GATE", "0")             # the older detector tests do not build a Fibonacci leg; the Fibonacci tests switch it on

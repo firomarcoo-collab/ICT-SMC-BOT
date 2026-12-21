@@ -895,3 +895,6 @@ Forex pairs other than GBPJPY now confirm on M5 (before: always M15); the forex 
 
 ### Deterministic upgrade (20 Dec 2026)
 Audit log of refusal reasons (`opportunity_audit.jsonl`), adaptive 300 s / 60 s scanning, extra skills in `strategy_skills.py`, Investing.com news layer with safe fallback, replay test `test_correlator_replay.py`. See PROJECT_STATUS.md for what is unverified.
+
+### Vote evaluator (21 Dec 2026)
+`vote_evaluator.py` merges the SMC Prime / ICT Session Scalper / Order Flow Pulse votes into one result (votes for, votes against, conflicts, independent evidence families). Same-wave evidence (FVG, CE, OB, IFVG) counts once; counter-H1 or H1/H4 opposition needs more families (`VOTE_MIN_FAMILIES_COUNTER`, default 7 of 8); aligned entries only log a shortfall unless `VOTE_FAMILIES_ENFORCE=1`. The result is written to `opportunity_audit.jsonl` (code `LOW_CONFLUENCE`) and shown on the app cards. Signals only.

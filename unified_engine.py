@@ -370,9 +370,10 @@ def _live(d, market, now_ts):
     return votes, main
 
 
-def _checks(key, v, side, now_ts):
-    """Three objective checks per module. The first (same direction) is also a veto when it fails."""
-    zone = bool(v.get("zone"))
+def _checks(key, v, side, now_ts, skip_zone=False):
+    """Three objective checks per module. The first (same direction) is also a veto when it fails. skip_zone: the module's zone is the same wave as another
+    module's zone, already counted (vote_evaluator), so it earns no second point for it."""
+    zone = bool(v.get("zone")) and not skip_zone
     if key == "smc":
         return [v["side"] == side, v.get("h1") == ("up" if side == "buy" else "down"), zone]
     if key == "scalper":
@@ -492,6 +493,12 @@ def _decide(market, now_ts=None, d=None):
            "id": None, "levels": {}}
     pulse_v = live.pop("pulse", None)                              # activity evidence: kept apart, it can neither confirm nor veto
     sides = {v["side"] for v in live.values()} | ({main["side"]} if main else set())
+    try:                                                           # ONE evaluator for the votes (votes_for / votes_against / conflicts + independent families)
+        import vote_evaluator
+        _side0 = main["side"] if main else (next(iter(sides)) if len(sides) == 1 else None)
+        out["vote_summary"] = vote_evaluator.evaluate(live, pulse_v, main, _side0, now_ts, None, None, LABEL)
+    except Exception:                                              # noqa: BLE001
+        out["vote_summary"] = None
     if len(sides) > 1:                                             # direction conflict: NO TRADE whatever the score
         out["decision"] = "NO TRADE"
         who = ", ".join(f"{LABEL[k]} {v['side'].upper()}" for k, v in live.items())
@@ -536,6 +543,15 @@ def _decide(market, now_ts=None, d=None):
         if late:
             out["reasons"].append("counter-H1 idea not ready: " + "; ".join(late))
             return out                                             # silent WAIT, exactly like before this path existed
+    evidence_block = None
+    try:
+        import vote_evaluator
+        vs = vote_evaluator.evaluate(live, pulse_v, main, side, now_ts, conflicts, ct, LABEL)
+        out["vote_summary"] = vs
+        if not vs["ok"] and vs.get("shortfall") and not vs["conflicts"]:
+            evidence_block = "independent evidence: " + vs["shortfall"] + " (one wave's FVG / CE / OB / displacement counts once)"
+    except Exception:                                              # noqa: BLE001
+        vs = {"skip_zone": []}
     stop = False
     against = set() if ct else h1_against(live, side)
     for key, title in LEVELS:
@@ -550,7 +566,7 @@ def _decide(market, now_ts=None, d=None):
             stop = True
     if stop:
         return out
-    earned = sum(WEIGHTS[k] * sum(_checks(k, v, side, now_ts)) / 3 for k, v in live.items())
+    earned = sum(WEIGHTS[k] * sum(_checks(k, v, side, now_ts, skip_zone=(k in vs.get("skip_zone", ()) and os.environ.get("VOTE_DEDUPE_SCORE", "1") != "0"))) / 3 for k, v in live.items())
     top = sum(WEIGHTS[k] for k in live)
     if pulse_v is not None:                                        # supporting evidence: it adds points when it agrees, costs points when it conflicts
         top += WEIGHTS["pulse"]
@@ -598,6 +614,9 @@ def _decide(market, now_ts=None, d=None):
         out["reasons"].append(f"score {score:.0f}/100 is below the minimum {min_score():.0f}"
                               + (" (SETUP: watch only, no entry signal)" if score >= setup_min() else ""))
         out["setup"] = score >= setup_min()
+        return out
+    if evidence_block:                                             # checked last so the more specific refusals above keep their place
+        out["reasons"].append(evidence_block)
         return out
     out["decision"] = "CONFIRMED " + side.upper()
     out["id"] = f"{market}-UNI-{side}-{main['id']}"
@@ -1001,7 +1020,8 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         res = decide(market, now_ts, d)
         trace(market, res)
         log_decision(market, now_ts, res)
-        d.setdefault("decision", {})[market] = {k: res[k] for k in ("decision", "score", "modules", "reasons", "side")} | {"ts": int(now_ts)}
+        d.setdefault("decision", {})[market] = {k: res[k] for k in ("decision", "score", "modules", "reasons", "side")} | {"ts": int(now_ts)} | \
+            {"votes": _votes_compact(res)}
         alert = None
         try:                                                       # shadow score (directive weights): logged only, never decides
             import shadow_score, session_engine
@@ -1079,7 +1099,8 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                                           "sl": m["sl"], "status": "ACTIVE", "main_id": m["id"],
                                           "invalidation": m.get("invalidation"), "entry": m["entry"], "tp1": m.get("tp1"), "tp2": m["tp2"],
                                           "grade": proto_grade, "agree": _agree_short(res, now_ts), "score": res["score"],
-                                          "counter_trend": bool(res.get("counter_trend")), "confirm_tf": (res["main"].get("confirm_tf") or None), **_ai(res, now_ts), **proto_extra}
+                                          "counter_trend": bool(res.get("counter_trend")), "confirm_tf": (res["main"].get("confirm_tf") or None), "votes": _votes_compact(res),
+                                          **_ai(res, now_ts), **proto_extra}
                 alert = {"text": format_alert(res, digits, now_ts) + ("\n\n" + res["analysis_text"] if res.get("analysis_text") else "") + proto_text, "side": res["side"], "id": res["id"], "market": market,
                          "setup": m.get("setup"), "bar_time": m.get("bar_time"), "main_id": m["id"], "decision_id": m.get("decision_id")}
                 d["active"][res["id"]]["text"] = alert["text"][:6000]         # the app shows the full analysis of each trade
@@ -1104,6 +1125,14 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
         _save(d)
         return alert
     except Exception:                                              # noqa: BLE001  (never stops the bot)
+        return None
+
+
+def _votes_compact(res):
+    try:
+        import vote_evaluator
+        return vote_evaluator.compact(res.get("vote_summary"))
+    except Exception:                                              # noqa: BLE001
         return None
 
 

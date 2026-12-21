@@ -115,7 +115,7 @@ def trade_rows(state, now_ts):
                "risk_pct": a.get("risk_pct"), "lot": a.get("lot"), "skill": a.get("skill"),
                "score": a.get("score"), "counter_trend": a.get("counter_trend"), "confirm_tf": a.get("confirm_tf"), "ai_verdict": a.get("ai_verdict") or "N/A",
                "ai_score": a.get("ai_score"), "ai_summary": a.get("ai_summary"), "ai_risk_note": a.get("ai_risk_note"),
-               "ai_status": a.get("ai_status") or "no_data", "ai_pack": a.get("ai_pack"),
+               "ai_status": a.get("ai_status") or "no_data", "ai_pack": a.get("ai_pack"), "votes": a.get("votes"),
                "closed_ts": hist[-1][1] if hist and st in CLOSED_STATES else None, "text": a.get("text")}
         lt = a.get("lt") or {}
         row["ladder_state"], row["ladder_r"], row["ladder_hits"] = lt.get("state"), lt.get("r"), lt.get("hits")

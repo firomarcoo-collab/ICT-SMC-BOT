@@ -717,10 +717,16 @@ class MainActivity : Activity() {
                 val kindAr = when (o.optString("blocked_kind")) {
                     "TTL_EXPIRED" -> "انتهت مهلة التأكيد"; "NO_CONFIRM_CANDLE" -> "شمعة التأكيد"; "LOW_SCORE" -> "درجة التوافق"; "COUNTER_H1_GATED" -> "عكس H1 لم يستوفِ شروطه"
                     "LOW_RR" -> "نسبة R:R"; "MARKET_CLOSED" -> "السوق مغلق"; "MANDATORY_MISSING" -> "شرط أساسي ناقص"; "NO_MAIN_SIGNAL" -> "لا إشارة أساسية بعد"
-                    "CORRELATION" -> "ارتباط مع صفقة أخرى"; "FEED_LATE" -> "تأخر البيانات"; "MODULES" -> "اختلاف الاستراتيجيات"; "NEWS_BLOCK" -> "خبر عالي التأثير قريب"
+                    "LOW_CONFLUENCE" -> "أدلة مستقلة غير كافية"; "CORRELATION" -> "ارتباط مع صفقة أخرى"; "FEED_LATE" -> "تأخر البيانات"; "MODULES" -> "اختلاف الاستراتيجيات"; "NEWS_BLOCK" -> "خبر عالي التأثير قريب"
                     "INVALIDATION_MISMATCH" -> "عدم تطابق مستوى الإبطال"; "WAITING_CONFIRMATION_CANDLE" -> "بانتظار إغلاق شمعة التأكيد"; "SPREAD_TOO_WIDE" -> "السبريد كبير نسبة للإبطال"; "INVALIDATED" -> "أُبطلت"; else -> "شرط ناقص"
                 }
                 c.addView(tv("لم تتأكد بعد ($kindAr): " + blk, 11f, GOLD).apply { setPadding(0, dp(4), 0, 0) })
+                o.optJSONObject("votes")?.let { v ->
+                    fun names(k: String): String { val a = v.optJSONArray(k); return if (a == null || a.length() == 0) "-" else (0 until a.length()).joinToString("، ") { a.optString(it) } }
+                    val cf = v.optJSONArray("conflicts")
+                    c.addView(tv("أصوات مع: " + names("for") + "  |  ضد: " + names("against") + "  |  أدلة مستقلة " + v.optInt("families") + "/" + v.optInt("needed") +
+                        (if (cf != null && cf.length() > 0) "\nتعارض: " + (0 until cf.length()).joinToString("؛ ") { cf.optString(it) } else ""), 11f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
+                }
             }
             if (st == "CONFIRMED_ENTRY" && o.has("valid") && !o.optBoolean("valid")) c.addView(tv("انتهت مهلة الدخول: تابع إدارة الصفقة فقط ولا تدخل الآن.", 12f, RED, true).apply { setPadding(0, dp(4), 0, 0) })
             if (st == "CONFIRMED_ENTRY" && counter) c.addView(badge("⚠ عكس H1 - مخاطرة مخفّفة (نصف المخاطرة)", RED, ONACC).apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, 0) })
