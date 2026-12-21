@@ -121,8 +121,13 @@ def record_signal(sig_id, market, side, main, modules, score, now_ts, adaptive=N
         if not enabled() or any(r.get("id") == sig_id and r.get("type") == "signal" for r in _read(signals_file())):
             return False
         tr = (main or {}).get("trends") or {}
+        try:
+            import session_engine
+            sess = session_engine.status(market, now_ts).get("session") or "OFF"
+        except Exception:                                          # noqa: BLE001
+            sess = "UNKNOWN"
         return _append(signals_file(), {
-            "type": "signal", "id": sig_id, "ts": int(now_ts), "market": market, "side": side, "regime": tr.get("regime", "UNKNOWN"),
+            "type": "signal", "id": sig_id, "ts": int(now_ts), "market": market, "side": side, "regime": tr.get("regime", "UNKNOWN"), "session": sess,
             "agree": sorted(k for k, v in (modules or {}).items() if v and str(v).lower() == ("buy" if side in ("buy", "long") else "sell")),
             "against": sorted(k for k, v in (modules or {}).items() if v and str(v).lower() in ("buy", "sell")
                               and str(v).lower() != ("buy" if side in ("buy", "long") else "sell")),
@@ -359,7 +364,31 @@ def report(rows=None):
                 cand = (st["expectancy"], f"{LABEL[s]} on {m}")
                 best = max(best, cand) if best else cand
                 worst = min(worst, cand) if worst else cand
-    return {"overall": allr, "per_market": {m: {s: stats(rs) for s, rs in d.items()} for m, d in per.items()}, "best": best, "worst": worst}
+    return {"overall": allr, "per_market": {m: {s: stats(rs) for s, rs in d.items()} for m, d in per.items()}, "best": best, "worst": worst,
+            "per_session": per_session(rows)}
+
+
+def per_session(rows):
+    """{market: {session: {strategy: stats}}}: each strategy measured alone per market and session (statistics only: a small n changes no weight,
+    factors keep their ADAPTIVE_MIN_N rule). Rows recorded before sessions were stored count as UNKNOWN."""
+    out = {}
+    for r in rows:
+        for st in r.get("agree", []):
+            if st in STRATS:
+                out.setdefault(r["market"], {}).setdefault(r.get("session", "UNKNOWN"), {}).setdefault(st, []).append(r["R"])
+    return {m: {g: {st: stats(rs) for st, rs in d.items()} for g, d in ses.items()} for m, ses in out.items()}
+
+
+def rollback_to(version, why="manual"):
+    """Manual return to an earlier stored version (0 = base weights). Versions are never edited or deleted; the change is audited. Returns True/False."""
+    d = _load_w()
+    if version != 0 and not any(v["version"] == version for v in d["versions"]):
+        return False
+    old = d.get("active", 0)
+    d["active"] = version
+    _save_w(d)
+    audit("manual_rollback", from_version=old, to_version=version, why=why)
+    return True
 
 
 def summary_text(open_signals=0, regimes=None):
