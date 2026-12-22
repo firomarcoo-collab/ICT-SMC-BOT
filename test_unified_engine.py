@@ -65,7 +65,8 @@ def test_missing_displacement_blocks():
     assert r["decision"] == "WAIT" and "displacement" in r["reasons"][0]
 
 
-def test_hierarchy_levels_are_checked_in_order():
+def test_hierarchy_levels_are_checked_in_order(monkeypatch):
+    monkeypatch.setenv("SCALPER_ROLE", "required")                       # the old Level 2 veto is still available behind this switch
     main()
     ue.on_event("XAUUSD", ev(PULSE), "up", NOW - 100)                    # only Level 3 present
     r = ue.decide("XAUUSD", NOW)

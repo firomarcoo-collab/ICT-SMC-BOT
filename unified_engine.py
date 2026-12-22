@@ -383,6 +383,33 @@ def _checks(key, v, side, now_ts, skip_zone=False):
 
 LEVELS = (("smc", "Level 1 - Market Structure & Direction (SMC Prime)"),
           ("scalper", "Level 2 - Liquidity & Entry Timing (ICT Session Scalper)"))
+# ICT Session Scalper is a CONTEXT weight (SCALPER_ROLE=context, default): its absence never blocks an entry that passes the gate. SCALPER_ROLE=required
+# restores the old Level 2 veto. SMC Prime stays the only level with a veto.
+SCALPER_SESSION_WEIGHT = {"ny": 1.0, "london": 1.0, "asia": 0.6, None: 0.5}     # factor of its 35 points by session; the London / NY overlap gets +20%
+SCALPER_CRYPTO = ("BTCUSD",)                                                    # 24/7 market: no session scaling
+
+
+def scalper_context():
+    return os.environ.get("SCALPER_ROLE", "context") != "required"
+
+
+def scalper_factor(market, now_ts):
+    """Weight factor of the Scalper's vote for this market and moment. BTCUSD is exempt (always 1.0). Unknown session data gives the off-session factor."""
+    try:
+        if _canon(market) in SCALPER_CRYPTO:
+            return 1.0
+        import session_engine
+        st = session_engine.status(market, now_ts)
+        f = SCALPER_SESSION_WEIGHT.get(st.get("session"), SCALPER_SESSION_WEIGHT[None])
+        return round(f * (1.2 if st.get("priority") else 1.0), 3)
+    except Exception:                                              # noqa: BLE001
+        return SCALPER_SESSION_WEIGHT[None]
+
+
+def _w(key, market=None, now_ts=None):
+    return WEIGHTS[key] * (scalper_factor(market, now_ts) if key == "scalper" and scalper_context() and market else 1.0)
+
+
 # Order Flow Pulse is NOT a level: it is a candle-activity estimate that supports (or conflicts with) a direction decided elsewhere.
 # It never confirms, never vetoes and never sets the direction (PULSE_ROLE below).
 PULSE_ROLE = "supporting evidence only"
@@ -555,6 +582,13 @@ def _decide(market, now_ts=None, d=None):
     stop = False
     against = set() if ct else h1_against(live, side)
     for key, title in LEVELS:
+        if key == "scalper" and scalper_context():                 # weighting only: absent / against-H1 is neutral, never a veto
+            if key in live and key not in against:
+                out["levels"][key] = "CONFIRMED"
+            else:
+                out["levels"][key] = "ABSENT" if key not in live else "IGNORED"
+                live.pop(key, None)                                # no vote means no points, good or bad
+            continue
         ok = key in live and key not in against
         out["levels"][key] = "CONFIRMED" if ok else "WAIT"
         if not ok and not stop:
@@ -566,8 +600,8 @@ def _decide(market, now_ts=None, d=None):
             stop = True
     if stop:
         return out
-    earned = sum(WEIGHTS[k] * sum(_checks(k, v, side, now_ts, skip_zone=(k in vs.get("skip_zone", ()) and os.environ.get("VOTE_DEDUPE_SCORE", "1") != "0"))) / 3 for k, v in live.items())
-    top = sum(WEIGHTS[k] for k in live)
+    earned = sum(_w(k, market, now_ts) * sum(_checks(k, v, side, now_ts, skip_zone=(k in vs.get("skip_zone", ()) and os.environ.get("VOTE_DEDUPE_SCORE", "1") != "0"))) / 3 for k, v in live.items())
+    top = sum(_w(k, market, now_ts) for k in live)
     if pulse_v is not None:                                        # supporting evidence: it adds points when it agrees, costs points when it conflicts
         top += WEIGHTS["pulse"]
         if pulse_v["side"] == side:
@@ -1159,8 +1193,9 @@ def _final_gate(res, market, now_ts, fresh):
         if bad:
             return "INVALIDATION_MISMATCH", "stop / early exit / target are not on the right side of the entry"
         lv = res.get("levels") or {}
-        if lv and any(v != "CONFIRMED" for v in lv.values()):          # the votes of SMC Prime and the Session Scalper must both stand when they are reported
-            return "MODULES", "strategy votes: " + ", ".join(f"{k} {v}" for k, v in lv.items() if v != "CONFIRMED") + " is not CONFIRMED"
+        bad_lv = {k: v for k, v in lv.items() if v != "CONFIRMED" and not (k == "scalper" and scalper_context() and v in ("ABSENT", "IGNORED"))}
+        if bad_lv:                                                     # SMC Prime must stand; the Scalper only when it is a required level (SCALPER_ROLE=required)
+            return "MODULES", "strategy votes: " + ", ".join(f"{k} {v}" for k, v in bad_lv.items()) + " is not CONFIRMED"
         if res.get("pulse") == "CONFLICTED" and res.get("counter_trend"):
             return "MODULES", "Order Flow Pulse conflicts with a counter-H1 entry"
         tr = m.get("trends") or {}
