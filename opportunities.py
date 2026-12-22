@@ -354,6 +354,8 @@ HOUSEKEEPING = {"DUPLICATE_SUPPRESSED"}                                         
 
 
 def category(code):
+    if str(code).startswith("SCALPER_"):
+        return "CONTEXT"                                           # ICT Session Scalper state notes: information, never a refusal
     return "TIME_MARKET" if code in TIME_MARKET else "HOUSEKEEPING" if code in HOUSEKEEPING else "TECHNICAL"
 
 
@@ -372,8 +374,13 @@ def audit(code, market, side=None, detail="", now=None):
 def _votes_text(v):
     if not v:
         return ""
+    sc = v.get("scalper")
+    sct = f"; Scalper {sc['state']} {sc['points']:+.1f}" if sc else ""
     return (f" | votes for: {', '.join(v.get('for') or []) or '-'}; against: {', '.join(v.get('against') or []) or '-'}; "
-            f"conflicts: {'; '.join(v.get('conflicts') or []) or '-'}; independent families {v.get('families')}/{v.get('needed')}")[:300]
+            f"conflicts: {'; '.join(v.get('conflicts') or []) or '-'}; independent families {v.get('families')}/{v.get('needed')}{sct}")[:300]
+
+
+_SCALPER_SEEN = {}                                                 # market -> (scalper state, side) last written to the audit
 
 
 def note_decision(market, now=None, logger=None):
@@ -388,6 +395,11 @@ def note_decision(market, now=None, logger=None):
             return None
         mod, d = _snap()
         items, changed, kind = _items(d), False, None
+        sc = (dec.get("votes") or {}).get("scalper")
+        if sc and sc.get("state") in ("ABSENT", "CONTRARY", "IGNORED") and _SCALPER_SEEN.get(market) != (sc["state"], dec.get("side")):
+            audit("SCALPER_" + sc["state"], market, dec.get("side"), f"ICT Session Scalper {sc['state']} ({sc['points']:+.1f} points, session factor {sc['factor']}): context weight, no veto", now)
+        if sc:
+            _SCALPER_SEEN[market] = (sc["state"], dec.get("side"))
         reasons = dec.get("reasons") or []
         text = str(reasons[0]) if reasons else ""
         if str(dec.get("decision", "")).startswith("CONFIRMED"):

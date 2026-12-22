@@ -351,3 +351,14 @@ Not tested on live data or a phone; no performance claim. Full suite 872 tests.
 - `test_gate_matrix.py` (14 tests): SMC veto, direction conflict, stale data, news block, counter-trend, spread, confirmation candle, session filter, duplicate, no promotion of ANALYSIS / ESTIMATE, review validator, review cannot change a decision.
 - Decision kept as is: ICT Session Scalper stays a required Level 2 vote (earlier user decision); the new text called it a weighting factor only. Pulse is weighting only. Tell me if the Scalper should become weighting only.
 - Not done: no automatic call to Claude (free plan, key removed); adaptive learning has no closed live signals yet, so no factor is active.
+
+## 22 Dec 2026 - ICT Session Scalper becomes a context weight (not a level)
+- `unified_engine.py`: SMC Prime is the only level with a veto. The Scalper (`SCALPER_ROLE=context`, default; `required` restores the old Level 2 veto) is removed from the module score and from the direction-conflict test, and adds POINTS to the score of EVERY model, including the default quant one (the quant matrix itself ignores votes, so the points are added on top of its total):
+  - ABSENT: 0 points, no refusal. IGNORED (its own H1 stamp against it): 0 points.
+  - SUPPORT (same side): +`SCALPER_BONUS` (8) x session factor x (its own checks passed / 3).
+  - CONTRARY (opposite side): -`SCALPER_PENALTY` (15) x session factor x (0.5 + 0.5 x checks passed / 3). It costs points, it does not veto: a strong idea still confirms.
+  - Session factor (ESTIMATES, not statistically tuned): London / New York 1.0, Asia 0.6, off-session or no clock 0.5, London/NY overlap x1.2, BTCUSD always 1.0.
+- Guards: a bonus can never lift a score over the confirmation bar (75, or 85/90 counter-H1) it did not reach alone, and never over a quant veto cap (VWAP sigma, range). The mandatory conditions, SMC Prime, NEWS_BLOCK, stale data, spread / net R:R, counter-H1 thresholds and the final gate are untouched. The Scalper's Fibonacci check no longer counts either.
+- Audit / UI: `opportunity_audit.jsonl` writes `SCALPER_ABSENT / SCALPER_CONTRARY / SCALPER_IGNORED` (category CONTEXT, once per change); cards and open trades carry `votes.scalper` {state, points, factor}; the app shows "Scalper (ترجيح فقط)". `vote_evaluator` lists an opposing Scalper under votes_against with role "context" and no conflict.
+- Effect on the quant model: with Scalper absent the score is exactly the quant matrix. Not measured: the effect on real signal counts, and whether 8 / 15 / 0.6 / 0.5 / 1.2 are right (guesses; tune from the audit and the adaptive per-session report).
+- Kotlin not compiled locally: CI checks it.

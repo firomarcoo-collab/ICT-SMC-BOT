@@ -24,7 +24,15 @@ def test_votes_for_against_and_conflicts_are_one_result():
     names = [x["module"] for x in vs["votes_for"]]
     assert "smc" in names and any("ESTIMATE" in n for n in names)
     assert [x["module"] for x in vs["votes_against"]] == ["scalper"]
-    assert any("scalper SELL against the BUY" in c for c in vs["conflicts"]) and vs["ok"] is False
+    assert not vs["conflicts"] and vs["ok"] is True                                  # an opposing Scalper is a context weight: points, no conflict
+    assert [x["role"] for x in vs["votes_against"]] == ["context"]
+    import os
+    os.environ["SCALPER_ROLE"] = "required"
+    try:
+        req = ve.evaluate(live, {"side": "buy"}, _main(), "buy", NOW)
+    finally:
+        del os.environ["SCALPER_ROLE"]
+    assert any("scalper SELL against the BUY" in c for c in req["conflicts"]) and req["ok"] is False
 
 
 def test_pulse_is_support_only_and_analysis_cards_are_not_votes():

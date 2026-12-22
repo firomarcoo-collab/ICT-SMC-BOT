@@ -410,6 +410,31 @@ def _w(key, market=None, now_ts=None):
     return WEIGHTS[key] * (scalper_factor(market, now_ts) if key == "scalper" and scalper_context() and market else 1.0)
 
 
+def _envf(name, default):
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+def scalper_adjust(market, now_ts, state, vote):
+    """Score points of the Scalper's context vote, the SAME for every score model (quant, matrix, legacy): ESTIMATES, not statistically tuned.
+      SUPPORT  +SCALPER_BONUS (8) x session factor x (its own checks passed / 3)
+      CONTRARY -SCALPER_PENALTY (15) x session factor x severity, severity = 0.5 + 0.5 x (its own checks passed / 3): a well-formed opposing signal costs more
+      ABSENT / IGNORED 0 (neutral). It only moves the score; the mandatory conditions, SMC Prime, news, stale data, spread and the thresholds are separate.
+    Returns {state, points, factor, quality}."""
+    f = scalper_factor(market, now_ts)
+    out = {"state": state, "points": 0.0, "factor": f, "quality": None}
+    if vote and state in ("SUPPORT", "CONTRARY"):
+        q = sum(_checks("scalper", vote, vote["side"], now_ts)) / 3.0
+        out["quality"] = round(q, 2)
+        if state == "SUPPORT":
+            out["points"] = round(_envf("SCALPER_BONUS", 8.0) * f * q, 1)
+        else:
+            out["points"] = -round(_envf("SCALPER_PENALTY", 15.0) * f * (0.5 + 0.5 * q), 1)
+    return out
+
+
 # Order Flow Pulse is NOT a level: it is a candle-activity estimate that supports (or conflicts with) a direction decided elsewhere.
 # It never confirms, never vetoes and never sets the direction (PULSE_ROLE below).
 PULSE_ROLE = "supporting evidence only"
@@ -519,7 +544,7 @@ def _decide(market, now_ts=None, d=None):
     out = {"market": market, "modules": mods, "main": main, "score": 0.0, "decision": "WAIT", "side": None, "reasons": [],
            "id": None, "levels": {}}
     pulse_v = live.pop("pulse", None)                              # activity evidence: kept apart, it can neither confirm nor veto
-    sides = {v["side"] for v in live.values()} | ({main["side"]} if main else set())
+    sides = {v["side"] for k, v in live.items() if not (k == "scalper" and scalper_context())} | ({main["side"]} if main else set())   # a context vote is not a direction
     try:                                                           # ONE evaluator for the votes (votes_for / votes_against / conflicts + independent families)
         import vote_evaluator
         _side0 = main["side"] if main else (next(iter(sides)) if len(sides) == 1 else None)
@@ -582,12 +607,11 @@ def _decide(market, now_ts=None, d=None):
     stop = False
     against = set() if ct else h1_against(live, side)
     for key, title in LEVELS:
-        if key == "scalper" and scalper_context():                 # weighting only: absent / against-H1 is neutral, never a veto
-            if key in live and key not in against:
-                out["levels"][key] = "CONFIRMED"
-            else:
-                out["levels"][key] = "ABSENT" if key not in live else "IGNORED"
-                live.pop(key, None)                                # no vote means no points, good or bad
+        if key == "scalper" and scalper_context():                 # weighting only: never a veto; its effect is points (scalper_adjust)
+            sv = live.pop("scalper", None)                         # it leaves the module score; its points are added separately below
+            st = "ABSENT" if sv is None else "CONTRARY" if sv["side"] != side else "IGNORED" if key in against else "SUPPORT"
+            out["levels"][key] = {"SUPPORT": "CONFIRMED"}.get(st, st)
+            out["scalper"] = scalper_adjust(market, now_ts, st, sv)
             continue
         ok = key in live and key not in against
         out["levels"][key] = "CONFIRMED" if ok else "WAIT"
@@ -622,6 +646,22 @@ def _decide(market, now_ts=None, d=None):
         if mx.get("notes"):
             out["reasons"].append("quant matrix veto: " + "; ".join(mx["notes"]))
         score = float(mx["total"])
+    sa = out.get("scalper")
+    if sa and sa["points"]:                                        # the same points on top of ANY score model (the quant matrix itself ignores votes)
+        base_score = score
+        score = max(0.0, min(100.0, score + sa["points"]))
+        if sa["points"] > 0:                                       # a bonus never lifts an idea over a bar it did not reach alone, nor over a quant veto cap
+            import strategy_skills
+            bar = strategy_skills.counter_trend_need(ct["h4_opposes"]) if ct else min_score()
+            lim = bar if base_score >= setup_min() else setup_min()          # never into a higher band (IGNORE -> SETUP -> CONFIRMED)
+            if base_score < lim:
+                score = min(score, max(base_score, lim - 0.1))
+            if score_model() in ("matrix", "quant") and mx.get("notes"):
+                score = min(score, max(base_score, float(mx["total"])))
+            sa["points_applied"] = round(score - base_score, 1)
+        if sa["points"] < 0:
+            out["reasons"].append(f"ICT Session Scalper points {'SELL' if side == 'buy' else 'BUY'} against the {side.upper()} setup: {sa['points']:+.1f} points "
+                                  "(context weight, not a veto)")
     out["score"] = round(score, 1)
     if ct:
         import strategy_skills
@@ -634,7 +674,7 @@ def _decide(market, now_ts=None, d=None):
     if fib_required():
         bad = [LABEL[k] for k, v in live.items() if v.get("fib_ok") is not True]
         if not bad:
-            out["fib"] = "INSIDE the 50-79% golden zone on all three modules"
+            out["fib"] = "INSIDE the 50-79% golden zone on every voting module"
         else:
             why = strong_waiver(live, main, score)
             if not why:
@@ -1165,7 +1205,10 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
 def _votes_compact(res):
     try:
         import vote_evaluator
-        return vote_evaluator.compact(res.get("vote_summary"))
+        c = vote_evaluator.compact(res.get("vote_summary")) or {}
+        if res.get("scalper"):
+            c["scalper"] = {k: res["scalper"][k] for k in ("state", "points", "factor")}
+        return c or None
     except Exception:                                              # noqa: BLE001
         return None
 
@@ -1193,7 +1236,7 @@ def _final_gate(res, market, now_ts, fresh):
         if bad:
             return "INVALIDATION_MISMATCH", "stop / early exit / target are not on the right side of the entry"
         lv = res.get("levels") or {}
-        bad_lv = {k: v for k, v in lv.items() if v != "CONFIRMED" and not (k == "scalper" and scalper_context() and v in ("ABSENT", "IGNORED"))}
+        bad_lv = {k: v for k, v in lv.items() if v != "CONFIRMED" and not (k == "scalper" and scalper_context() and v in ("ABSENT", "IGNORED", "CONTRARY"))}
         if bad_lv:                                                     # SMC Prime must stand; the Scalper only when it is a required level (SCALPER_ROLE=required)
             return "MODULES", "strategy votes: " + ", ".join(f"{k} {v}" for k, v in bad_lv.items()) + " is not CONFIRMED"
         if res.get("pulse") == "CONFLICTED" and res.get("counter_trend"):

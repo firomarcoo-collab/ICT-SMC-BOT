@@ -30,8 +30,12 @@ def test_scalper_and_pulse_alone_never_confirm_and_pulse_never_vetoes():
 
 def test_conflicting_directions_block():
     vote_all(); main()
-    ue.on_event("XAUUSD", ev(SCALP, "short"), "up", NOW - 30)
-    assert not ue.decide("XAUUSD", NOW)["decision"].startswith("CONFIRMED")
+    ue.on_event("XAUUSD", ev(SMC, "short"), "up", NOW - 30)             # SMC Prime itself flips against the main chain: a hard conflict
+    r = ue.decide("XAUUSD", NOW)
+    assert r["decision"] == "NO TRADE"
+    vote_all(); main(sid="sid3")
+    ue.on_event("XAUUSD", ev(SCALP, "short"), "up", NOW - 30)           # an opposing Scalper only costs points: no NO TRADE, no CONFIRMED veto
+    assert ue.decide("XAUUSD", NOW)["decision"] != "NO TRADE"
 
 
 def test_stale_data_never_confirms():

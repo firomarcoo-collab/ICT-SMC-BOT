@@ -35,7 +35,8 @@ def test_aligned_signal_unchanged_no_counter_flag():
     assert r["decision"] == "CONFIRMED BUY" and not r.get("counter_trend")
 
 
-def test_counter_h1_confirms_with_warning_when_all_checks_pass():
+def test_counter_h1_confirms_with_warning_when_all_checks_pass(monkeypatch):
+    monkeypatch.setenv("SCALPER_ROLE", "required")                       # these assertions are about the old module-weighted arithmetic; the context role has test_scalper_context.py
     r = go(CT_BUY)
     assert r["decision"] == "CONFIRMED BUY", r["reasons"]
     assert r["counter_trend"]["h1"] == "down"

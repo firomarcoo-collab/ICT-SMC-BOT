@@ -80,8 +80,8 @@ def evaluate(live, pulse_v, main, side, now_ts, structural=None, counter=None, l
             name = label.get(k, k)
             if not v.get("side"):
                 continue
-            (out["votes_for"] if v["side"] == side else out["votes_against"]).append({"module": name, "role": "level" if k in LEVEL_KEYS else "support"})
-            if v["side"] != side and side:
+            (out["votes_for"] if v["side"] == side else out["votes_against"]).append({"module": name, "role": "context" if (k == "scalper" and os.environ.get("SCALPER_ROLE", "context") != "required") else "level" if k in LEVEL_KEYS else "support"})
+            if v["side"] != side and side and not (k == "scalper" and os.environ.get("SCALPER_ROLE", "context") != "required"):   # a context vote costs points, it is no conflict
                 out["conflicts"].append(f"{name} {str(v['side']).upper()} against the {str(side).upper()} setup")
         if main and side and main.get("side") not in (None, side):
             out["conflicts"].append(f"main chain {str(main['side']).upper()} against {str(side).upper()}")

@@ -69,7 +69,7 @@ def test_conflicting_strategies_show_in_the_diagnostic_and_block_the_entry():
     ue.on_event("US30", smc_event("short"), "down", NOW)
     ue.on_event("US30", dict(smc_event("long"), name="ICT Session Scalper"), "down", NOW - 5)
     r = ue.decide("US30", NOW)
-    assert r["decision"] == "NO TRADE"
+    assert not r["decision"].startswith("CONFIRMED")                        # the Scalper is a context weight: SMC Prime alone, no main chain yet -> WAIT
     assert "SELL" in ue.diagnostic_text(ue.diagnostic_report("US30", NOW)) and "BUY" in ue.diagnostic_text(ue.diagnostic_report("US30", NOW))
 
 

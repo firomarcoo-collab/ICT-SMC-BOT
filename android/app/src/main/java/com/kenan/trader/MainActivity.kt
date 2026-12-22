@@ -724,8 +724,11 @@ class MainActivity : Activity() {
                 o.optJSONObject("votes")?.let { v ->
                     fun names(k: String): String { val a = v.optJSONArray(k); return if (a == null || a.length() == 0) "-" else (0 until a.length()).joinToString("، ") { a.optString(it) } }
                     val cf = v.optJSONArray("conflicts")
+                    val scl = v.optJSONObject("scalper")
+                    val sclTxt = if (scl == null) "" else "\nScalper (ترجيح فقط): " + when (scl.optString("state")) { "SUPPORT" -> "يدعم"; "CONTRARY" -> "عكس الاتجاه"; "IGNORED" -> "متجاهَل"; else -> "غائب (محايد)" } +
+                        String.format(Locale.US, " %+.1f نقطة", scl.optDouble("points"))
                     c.addView(tv("أصوات مع: " + names("for") + "  |  ضد: " + names("against") + "  |  أدلة مستقلة " + v.optInt("families") + "/" + v.optInt("needed") +
-                        (if (cf != null && cf.length() > 0) "\nتعارض: " + (0 until cf.length()).joinToString("؛ ") { cf.optString(it) } else ""), 11f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
+                        (if (cf != null && cf.length() > 0) "\nتعارض: " + (0 until cf.length()).joinToString("؛ ") { cf.optString(it) } else "") + sclTxt, 11f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
                 }
             }
             if (st == "CONFIRMED_ENTRY" && o.has("valid") && !o.optBoolean("valid")) c.addView(tv("انتهت مهلة الدخول: تابع إدارة الصفقة فقط ولا تدخل الآن.", 12f, RED, true).apply { setPadding(0, dp(4), 0, 0) })

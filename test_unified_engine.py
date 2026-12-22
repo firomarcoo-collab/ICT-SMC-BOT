@@ -37,7 +37,7 @@ def test_no_trade_when_the_three_strategies_disagree_whatever_the_score():
     vote_all(); main()
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 30)           # Pulse flips to SELL, everything else is perfect
     r = ue.decide("XAUUSD", NOW)
-    assert r["decision"] == "WAIT" and r["pulse"] == "CONFLICTED" and r["score"] == 70.0 and "cannot cancel or create a trade" in r["reasons"][0]
+    assert r["decision"] == "WAIT" and r["pulse"] == "CONFLICTED" and r["score"] < 75.0 and "cannot cancel or create a trade" in r["reasons"][0]
     a = ue.run_market("XAUUSD", NOW)
     assert a is None or a["kind"] in ("SETUP", "CONFLICT")               # a watch / information notice, never an entry
 
@@ -45,7 +45,8 @@ def test_no_trade_when_the_three_strategies_disagree_whatever_the_score():
 def test_no_trade_when_modules_disagree_even_without_the_main_chain():
     ue.on_event("XAUUSD", ev(SMC, "long"), "up", NOW - 100)
     ue.on_event("XAUUSD", ev(SCALP, "short"), "up", NOW - 100)
-    assert ue.decide("XAUUSD", NOW)["decision"] == "NO TRADE"
+    r = ue.decide("XAUUSD", NOW)
+    assert r["decision"] == "WAIT" and "no live signal from the main" in r["reasons"][0]     # the Scalper is a context weight now: no conflict by itself
 
 
 @pytest.mark.parametrize("lost,label", [("liquidity", "liquidity sweep"), ("bos_mss", "CHoCH/MSS"), ("fvg_ob", "FVG/OB zone"),
@@ -245,7 +246,7 @@ def test_fib_inside_on_all_modules_confirms(monkeypatch):
 
 def test_fib_missing_is_waived_only_on_a_strong_confirmation(monkeypatch):
     monkeypatch.setenv("FIB_GATE", "1")
-    fib_votes(ok=(True, False, None)); main(setup=dict(SETUP, score100=92))
+    fib_votes(ok=(False, True, None)); main(setup=dict(SETUP, score100=92))
     r = ue.decide("XAUUSD", NOW)
     assert r["decision"] == "CONFIRMED BUY" and r["fib"].startswith("WAIVED: strong confirmation")
     assert "Fibonacci: WAIVED" in ue.run_market("XAUUSD", NOW)["text"]

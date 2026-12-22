@@ -12,6 +12,7 @@ def test_default_model_is_the_matrix_and_legacy_is_a_switch(monkeypatch):
 
 
 def test_matrix_replaces_the_score_and_records_the_legacy_one(monkeypatch):
+    monkeypatch.setenv("SCALPER_ROLE", "required")                       # these assertions are about the old module-weighted arithmetic; the context role has test_scalper_context.py
     monkeypatch.setenv("SCORE_MODEL", "matrix")
     go(BUY, direction="long")
     r = ue.decide("XAUUSD", NOW)
@@ -20,6 +21,7 @@ def test_matrix_replaces_the_score_and_records_the_legacy_one(monkeypatch):
 
 
 def test_bands_confirmed_at_80_setup_65_to_79_ignored_below(monkeypatch):
+    monkeypatch.setenv("SCALPER_ROLE", "required")                       # these assertions are about the old module-weighted arithmetic; the context role has test_scalper_context.py
     import protocol_grading as pg
     monkeypatch.setenv("SCORE_MODEL", "matrix")
     go(BUY, direction="long")

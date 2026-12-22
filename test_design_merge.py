@@ -13,6 +13,7 @@ def test_threshold_is_75_and_can_be_overridden(monkeypatch):
 
 
 def test_score_between_70_and_threshold_is_setup_and_never_confirmed(monkeypatch):
+    monkeypatch.setenv("SCALPER_ROLE", "required")                       # these assertions are about the old module-weighted arithmetic; the context role has test_scalper_context.py
     from test_unified_engine import PULSE, ev
     vote_all(); main()
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 30)                         # a conflicting activity estimate costs 30 points: 70/100
@@ -124,6 +125,7 @@ def test_module_vote_as_us100_meets_main_chain_as_nas100():
 
 
 def test_setup_alert_is_sent_once_and_is_not_an_entry(monkeypatch):
+    monkeypatch.setenv("SCALPER_ROLE", "required")                       # these assertions are about the old module-weighted arithmetic; the context role has test_scalper_context.py
     from test_unified_engine import PULSE, ev
     vote_all(); main()
     ue.on_event("XAUUSD", ev(PULSE, "short"), "up", NOW - 30)                         # conflicting activity: 70/100
