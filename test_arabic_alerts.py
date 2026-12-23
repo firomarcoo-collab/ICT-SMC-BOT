@@ -4,7 +4,14 @@ import os
 import alert_classes as ac
 import decisions
 import flip_ifvg as fl
+import pytest
 import test_flip_ifvg as tf
+
+
+@pytest.fixture(autouse=True)
+def _sweep_rule_off(monkeypatch):
+    """These tests cover the gate / score / template of an IFVG on a bare fixture without a prior sweep; the HOLD rule has its own tests (test_institutional_gate.py)."""
+    monkeypatch.setattr(fl, "ifvg_hold", lambda *a, **k: None)
 
 
 def test_english_is_the_default_and_arabic_is_opt_in(monkeypatch):

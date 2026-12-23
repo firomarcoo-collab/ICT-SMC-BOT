@@ -687,10 +687,18 @@ class MainActivity : Activity() {
             return
         }
         val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.US)
+        var lastGroup = ""
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val st = o.optString("status")
             val buy = o.optString("side") == "buy"
+            // Two visual groups: UNIFIED CONFIRMED (ready for manual review) first, then the preparatory cards (zone entry / state flip / stage 3 / estimate / IFVG hold).
+            val group = if (st == "CONFIRMED_ENTRY") "C" else "P"
+            if (group != lastGroup) {
+                lastGroup = group
+                signalsBox.addView(tv(if (group == "C") "✔ مؤكدة - جاهزة للمراجعة اليدوية (UNIFIED CONFIRMED)" else "◌ تحضيرية - ليست دخولاً (ZONE ENTRY / STATE FLIP / STAGE 3 / ESTIMATE / IFVG HOLD)",
+                    13f, if (group == "C") GREEN else MUTED, true).apply { setPadding(dp(4), dp(10), dp(4), dp(2)) })
+            }
             val (label, color) = when (st) {
                 "CONFIRMED_ENTRY" -> "دخول مؤكد ✔" to GREEN
                 "AWAITING_CONFIRMATION" -> "ARMED - بانتظار التأكيد" to GOLD
@@ -718,7 +726,7 @@ class MainActivity : Activity() {
                     "TTL_EXPIRED" -> "انتهت مهلة التأكيد"; "NO_CONFIRM_CANDLE" -> "شمعة التأكيد"; "LOW_SCORE" -> "درجة التوافق"; "COUNTER_H1_GATED" -> "عكس H1 لم يستوفِ شروطه"
                     "LOW_RR" -> "نسبة R:R"; "MARKET_CLOSED" -> "السوق مغلق"; "MANDATORY_MISSING" -> "شرط أساسي ناقص"; "NO_MAIN_SIGNAL" -> "لا إشارة أساسية بعد"
                     "LOW_CONFLUENCE" -> "أدلة مستقلة غير كافية"; "CORRELATION" -> "ارتباط مع صفقة أخرى"; "FEED_LATE" -> "تأخر البيانات"; "MODULES" -> "اختلاف الاستراتيجيات"; "NEWS_BLOCK" -> "خبر عالي التأثير قريب"
-                    "INVALIDATION_MISMATCH" -> "عدم تطابق مستوى الإبطال"; "WAITING_CONFIRMATION_CANDLE" -> "بانتظار إغلاق شمعة التأكيد"; "SPREAD_TOO_WIDE" -> "السبريد كبير نسبة للإبطال"; "INVALIDATED" -> "أُبطلت"; else -> "شرط ناقص"
+                    "INVALIDATION_MISMATCH" -> "عدم تطابق مستوى الإبطال"; "WAITING_CONFIRMATION_CANDLE" -> "بانتظار إغلاق شمعة التأكيد"; "NO_SWEEP" -> "ينقص سحب السيولة المسبق"; "HARD_CONFLICT" -> "تعارض هيكلي حاد (H1 و M15)"; "SPREAD_TOO_WIDE" -> "السبريد كبير نسبة للإبطال"; "INVALIDATED" -> "أُبطلت"; else -> "شرط ناقص"
                 }
                 c.addView(tv("لم تتأكد بعد ($kindAr): " + blk, 11f, GOLD).apply { setPadding(0, dp(4), 0, 0) })
                 o.optJSONObject("votes")?.let { v ->
@@ -731,6 +739,7 @@ class MainActivity : Activity() {
                         (if (cf != null && cf.length() > 0) "\nتعارض: " + (0 until cf.length()).joinToString("؛ ") { cf.optString(it) } else "") + sclTxt, 11f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
                 }
             }
+            o.optJSONObject("votes")?.optString("tally")?.takeIf { it.isNotEmpty() && it != "null" }?.let { c.addView(tv("التصويت: $it", 12f, MUTED).apply { setPadding(0, dp(2), 0, 0) }) }
             if (st == "CONFIRMED_ENTRY" && o.has("valid") && !o.optBoolean("valid")) c.addView(tv("انتهت مهلة الدخول: تابع إدارة الصفقة فقط ولا تدخل الآن.", 12f, RED, true).apply { setPadding(0, dp(4), 0, 0) })
             if (st == "CONFIRMED_ENTRY" && counter) c.addView(badge("⚠ عكس H1 - مخاطرة مخفّفة (نصف المخاطرة)", RED, ONACC).apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, 0) })
             if (st != "CONFIRMED_ENTRY" && st != "INVALIDATED" && st != "EXPIRED") {

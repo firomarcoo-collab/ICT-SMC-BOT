@@ -181,6 +181,23 @@ def why_ar(text):
     return text
 
 
+def ifvg_hold(conf, side, h1_trend, m15, ar=False):
+    """(code, english, arabic) when a closed confirmation candle inside an IFVG must NOT be presented as CONFIRMED, else None.
+    NO_SWEEP: the prior liquidity sweep is missing. HARD_CONFLICT: H1 and the M15 structure both run against the trade."""
+    if not conf.get("sweep"):
+        return ("NO_SWEEP", "Missing: liquidity sweep first", "ينقص سحب السيولة المسبق")
+    opp = "up" if side == "sell" else "down"
+    try:
+        import strategy_skills
+        sv = strategy_skills.structure_view(m15)
+    except Exception:                                              # noqa: BLE001
+        sv = None
+    if h1_trend == opp and sv and sv.get("trend") == opp:
+        return ("HARD_CONFLICT", f"Hard conflict: H1 ({h1_trend}) and the M15 structure are both against the {side.upper()}",
+                f"تعارض هيكلي حاد: H1 ({h1_trend}) وهيكل M15 كلاهما ضد {side.upper()}")
+    return None
+
+
 def four_view(c, confirmed):
     """The four conditions of the method: [(key, english, arabic, met)]. Condition 4 needs the closed confirmation candle."""
     met = {"h1": c["h1"], "sweep": c["sweep"], "body_break": c["body_break"], "session_confirm": bool(c["session"] and confirmed)}
@@ -237,6 +254,16 @@ def action_plan(kind, market, side, invalidation, targets, lang="en", old_side=N
     return f"🧭 ACTION PLAN:\n⏳ Setup forming: do NOT enter yet. Watch {market} for a closed M15 confirmation."
 
 
+def counter_tag(side, h1, confluence, confirmed, ar=False):
+    """First-line tag for a trade AGAINST the H1 trend: 'عكس H1 - مخاطرة مخفّفة' plus the confluence ratio, e.g. 'غير مؤكد (2/4)'. '' when H1 agrees or is unknown."""
+    against = (h1 == "down" and side == "buy") or (h1 == "up" and side == "sell")
+    if not against:
+        return ""
+    n = sum(1 for v in (confluence or {}).values() if v)
+    state = ("مؤكد" if ar else "confirmed") if confirmed else ("غير مؤكد" if ar else "unconfirmed")
+    return f" | ⚠ عكس H1 - مخاطرة مخفّفة | {state} ({n}/4)"
+
+
 def render(kind, market, side, tf, h1, session, reason, invalidation, targets, confluence, lang="en", old_side=None,
            suggested=None, score=None, parts=None, quant=None):
     """The three alert layouts. kind: SETUP | CONFIRMED | FLIP. Text only, no decisions."""
@@ -246,7 +273,7 @@ def render(kind, market, side, tf, h1, session, reason, invalidation, targets, c
     tgt = " / ".join(targets) if targets else ("لا سيولة واضحة" if ar else "no clear liquidity")
     if kind == "FINAL":
         ttl = os.environ.get("SIGNAL_TTL_HOURS") or "6"
-        lines = [f"🟩 KENAN TRADER AI — IFVG SIGNAL | {market} | {head_side}",
+        lines = [f"🟩 KENAN TRADER AI — IFVG SIGNAL | {market} | {head_side}" + counter_tag(side, h1, confluence, True, ar),
                  (f"التقييم: {score}/100 (تقييم فني وليس احتمال ربح) | الفريم: {tf} (اتجاه H1: {_trend_word(h1, lang)}) | الجلسة: {session}" if ar
                   else f"Score: {score}/100 (a technical rating, NOT a win probability) | TF: {tf} (H1 trend: {_trend_word(h1, lang)}) | Session: {session}"),
                  (f"🎯 السبب: {reason}" if ar else f"🎯 Reason: {reason}"),
@@ -276,7 +303,7 @@ def render(kind, market, side, tf, h1, session, reason, invalidation, targets, c
                  confluence_block(confluence, False, lang)]
     else:
         mark = "🟢 [CONFIRMED]" if kind == "CONFIRMED" else "🟡 [SETUP]"
-        lines = [f"{mark} — {market} | {head_side}",
+        lines = [f"{mark} — {market} | {head_side}" + counter_tag(side, h1, confluence, kind == "CONFIRMED", ar),
                  (f"⏱️ الفريم: {tf} (اتجاه H1: {_trend_word(h1, lang)}) | الجلسة: {session}" if ar
                   else f"⏱️ TF: {tf} (H1 trend: {_trend_word(h1, lang)}) | Session: {session}"),
                  (f"🎯 السبب: {reason}" if ar else f"🎯 Reason: {reason}"),
@@ -497,7 +524,10 @@ def process(state, market, m15, m5, h1_trend, now, lang="en", digits=2, calendar
                 max_age = int(float(os.environ.get("IFVG_MAX_AGE") or 420))
                 gate_why = ""
                 final = False
-                if score < min_score(aligned):
+                held = ifvg_hold(conf, side, h1_trend, m15, ar)         # no prior sweep / hard structural conflict: never a full signal, only HOLD
+                if held:
+                    gate_why = held[1]
+                elif score < min_score(aligned):
                     gate_why = f"score {score}/100 is under {min_score(aligned)}" + ("" if aligned else " (against the H1 trend: stricter)")
                 elif age > max_age:
                     gate_why = f"the confirmation candle closed {age} s ago (limit {max_age} s): not issued late"
@@ -528,6 +558,11 @@ def process(state, market, m15, m5, h1_trend, now, lang="en", digits=2, calendar
                     out.append(("IFVG_SIGNAL", sid, render("FINAL", market, side, ("تأكيد M5 / M15" if ar else "M5 confirm / M15"), h1_trend, phase, reason, inv, tgt_txt, conf,
                                                           lang, suggested=sug, score=score, parts=parts_txt, quant=qline)
                                 + "\n" + decisions.options_text(sid, lang)))
+                elif (hold := ifvg_hold(conf, side, h1_trend, m15, ar)):
+                    code, why_en, why_ar_txt = hold                # a closed confirmation candle is NOT enough: the idea stays on WATCH / HOLD
+                    out.append(("IFVG_HOLD", sid, render("SETUP", market, side, "M5/M15", h1_trend, phase, reason, inv, tgt_txt, conf, lang)
+                                + (f"\n⏸ HOLD / WATCH (ليس تأكيداً): {why_ar_txt}  [HOLD:{code}]\n" if ar else f"\n⏸ HOLD / WATCH (not a confirmation): {why_en}  [HOLD:{code}]\n")))
+                    out.append(("DROP", sid, f"{market} {side.upper()} IFVG held back: {why_en}"))
                 else:
                     out.append(("IFVG_CONFIRMED", sid, render("CONFIRMED", market, side, "M5/M15", h1_trend, phase, reason, inv, tgt_txt, conf,
                                                               lang, suggested=sug, quant=qline)

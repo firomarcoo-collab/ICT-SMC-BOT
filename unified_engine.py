@@ -1208,6 +1208,10 @@ def _votes_compact(res):
         c = vote_evaluator.compact(res.get("vote_summary")) or {}
         if res.get("scalper"):
             c["scalper"] = {k: res["scalper"][k] for k in ("state", "points", "factor")}
+        mods, side = res.get("modules") or {}, {"long": "BUY", "short": "SELL"}.get(str(res.get("side") or "").lower(), str(res.get("side") or "").upper())
+        if side and mods:                                          # the short vote line of a card: how many of the three agree, and who
+            agree = [n for k, n in (("smc", "SMC"), ("scalper", "ICT"), ("pulse", "Pulse")) if str(mods.get(k) or "").upper() == side]
+            c["tally"] = f"{len(agree)}/3 - " + ("+".join(agree) or "-")
         return c or None
     except Exception:                                              # noqa: BLE001
         return None

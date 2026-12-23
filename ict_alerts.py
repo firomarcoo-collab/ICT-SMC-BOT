@@ -689,6 +689,13 @@ def track_setups(market, name, data, now_ts, cfg, calendar, lang, store=None, re
                     rejections.log(market, state.setups[sid]["side"] if sid in state.setups else None, "IFVG", [text], now_ts)
                     continue
                 _opportunity(state, market, cls, sid, h1_trend(data, now_ts), now_ts, digits)
+                if cls == "IFVG_HOLD":                                      # a held IFVG: the reason code goes to the audit log
+                    try:
+                        import opportunities
+                        m = re.search(r"\[HOLD:([A-Z_]+)\]", text)
+                        opportunities.audit(m.group(1) if m else "HOLD", market, (state.setups.get(sid) or {}).get("side"), text.split("\n")[-2][:200], now_ts)
+                    except Exception:                                      # noqa: BLE001
+                        pass
                 if cls == "IFVG_SIGNAL" and signals is not None:            # a real signal: the caller notifies and tracks it
                     plan = state.setups[sid]["plan"]
                     signals.append({"text": text, "setup": plan, "market": market, "decision_id": sid, "bar_time": plan["bar_time"],

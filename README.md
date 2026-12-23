@@ -901,3 +901,6 @@ Audit log of refusal reasons (`opportunity_audit.jsonl`), adaptive 300 s / 60 s 
 
 ### XAUUSD trial (23 Dec 2026)
 `SYMBOLS=XAUUSD python ict_alerts.py` writes one lifecycle record per opportunity to `xauusd_trial.jsonl` (survives restarts; virtual trades are followed on closed M5 candles, results in R, never on MT5 prices). `python trial_report.py` prints the daily report (`--all`, `--day YYYY-MM-DD`, `--json`). Ratios appear only after 30 finished trades. Tests never touch these files.
+
+### IFVG HOLD and the vote tally
+A closed candle inside an IFVG without a prior liquidity sweep (or with H1 + M15 structure both against) is shown as `IFVG HOLD` (watch only), with the code `NO_SWEEP` / `HARD_CONFLICT` in `opportunity_audit.jsonl`. Cards show a display-only tally such as `2/3 - SMC+ICT`; SMC Prime remains the absolute veto. Alerts only, no orders.

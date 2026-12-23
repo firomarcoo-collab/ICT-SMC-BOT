@@ -3,12 +3,19 @@ from datetime import timedelta
 
 import alert_classes as ac
 import flip_ifvg as fl
+import pytest
 from test_structure import raw
 
 FILL = [(100, 100.5, 99.5, 100)] * 36
 GAP = FILL + [(100, 100.5, 99.5, 100.2), (100.2, 103, 100.1, 102.8), (102.8, 103.5, 102, 103)]      # bull FVG 100.5-102
 BREAK = (103, 103.2, 98.5, 99.0)                                                                     # full-body displacement close below 100.5
 HOLD = (99.0, 99.6, 98.4, 98.8)                                                                      # the next candle stays below
+
+
+@pytest.fixture(autouse=True)
+def _sweep_rule_off(monkeypatch):
+    """These tests cover the gate / score / template of an IFVG on a bare fixture without a prior sweep; the HOLD rule has its own tests (test_institutional_gate.py)."""
+    monkeypatch.setattr(fl, "ifvg_hold", lambda *a, **k: None)
 
 
 def m15(extra=()):

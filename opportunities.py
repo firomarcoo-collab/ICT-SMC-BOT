@@ -22,7 +22,7 @@ RANK = {"WATCH": 1, "AWAITING_CONFIRMATION": 2, "CONFIRMED_ENTRY": 3}
 FINAL = ("INVALIDATED", "EXPIRED")
 STAGE = {"STATE_FLIP": "WATCH", "REVERSAL_STAGE3": "WATCH", "ZONE_APPROACH": "WATCH",
          "ZONE_ENTRY": "AWAITING_CONFIRMATION", "RETEST": "AWAITING_CONFIRMATION", "IFVG_RETEST": "AWAITING_CONFIRMATION",
-         "IFVG_CONFIRMED": "AWAITING_CONFIRMATION"}
+         "IFVG_CONFIRMED": "AWAITING_CONFIRMATION", "IFVG_HOLD": "WATCH"}
 TTL_WATCH = 6 * 3600            # an idea with no new alert for 6 h is EXPIRED
 TTL_CONFIRMED = 4 * 3600        # a confirmed entry is shown for the signal's validity window, then it leaves the list
 KEEP = 24 * 3600                # final / expired rows stay visible for a day
@@ -375,7 +375,7 @@ def _votes_text(v):
     if not v:
         return ""
     sc = v.get("scalper")
-    sct = f"; Scalper {sc['state']} {sc['points']:+.1f}" if sc else ""
+    sct = (f"; Scalper {sc['state']} {sc['points']:+.1f}" if sc else "") + (f"; tally {v['tally']}" if v.get("tally") else "")
     return (f" | votes for: {', '.join(v.get('for') or []) or '-'}; against: {', '.join(v.get('against') or []) or '-'}; "
             f"conflicts: {'; '.join(v.get('conflicts') or []) or '-'}; independent families {v.get('families')}/{v.get('needed')}{sct}")[:300]
 
