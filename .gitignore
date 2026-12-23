@@ -47,3 +47,5 @@ opportunity_audit.jsonl
 investing_news_cache.json
 candles_export/
 candles_cache/
+runtime_backup_*/
+xauusd_trial.jsonl

@@ -21,6 +21,12 @@ def isolated_defaults(monkeypatch, tmp_path):
     for _v, _n in (("ADAPTIVE_SIGNALS_FILE", "adaptive_signals.jsonl"), ("ADAPTIVE_WEIGHTS_FILE", "adaptive_weights.json"),
                    ("ADAPTIVE_AUDIT_FILE", "adaptive_audit.jsonl")):
         monkeypatch.setenv(_v, str(tmp_path / _n))
+    # every other runtime file: a test must never touch the real logs of a running bot (see the session guard at the end of this file)
+    for _v, _n in (("OPP_AUDIT_FILE", "opportunity_audit.jsonl"), ("APP_SNAPSHOT_FILE", "app_snapshot.json"), ("STATE_FILE", "signals_state.json"),
+                   ("RESULTS_FILE", "results.csv"), ("INVESTING_CACHE_FILE", "investing_news_cache.json"), ("OFFSETS_FILE", "offsets.json"),
+                   ("REVIEW_FILE", "ai_review.json"), ("ALERTS_STATE_FILE", "alerts_state.json"), ("DECISIONS_FILE", "decisions.csv"),
+                   ("REJECTIONS_FILE", "rejections.log"), ("ZONE_SEEN_FILE", "zone_seen.json"), ("XAUUSD_TRIAL_FILE", "xauusd_trial.jsonl")):
+        monkeypatch.setenv(_v, str(tmp_path / _n))
     monkeypatch.setenv("JOURNAL_FILE", str(tmp_path / "journal.csv"))
     monkeypatch.setenv("SHADOW_FILE", str(tmp_path / "shadow_scores.jsonl"))
     monkeypatch.setenv("KENAN_V2", "0")             # the older tests pin the pre-v2 defaults; the v2 tests set KENAN_V2=1 themselves
@@ -41,3 +47,39 @@ def isolated_defaults(monkeypatch, tmp_path):
     import rejections
     monkeypatch.setattr(rejections, "FILE", str(tmp_path / "rejections.log"))
     monkeypatch.setattr(rejections, "_last", {})
+
+
+# ---- session guard: pytest must leave the real runtime files of the project folder exactly as they were -------------------------------
+import glob
+import os
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_RUNTIME = ["*.jsonl", "*_state.json", "state*.json", "app_snapshot.json", "results.csv", "journal.csv", "decisions.csv", "rejections.log", "offsets.json",
+            "zone_seen.json", "alerts_state.json", "signals_state.json", "adaptive_weights.json", "investing_news_cache.json", "signal_manager.json"]
+_TRACKED = {"markets.json"}                                     # configuration shipped with the repo, not a runtime file
+
+
+def _runtime_stamp():
+    out = {}
+    for pat in _RUNTIME:
+        for f in glob.glob(os.path.join(_HERE, pat)):
+            if os.path.basename(f) not in _TRACKED and os.path.isfile(f):
+                st = os.stat(f)
+                out[f] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+_BEFORE = {}
+
+
+def pytest_sessionstart(session):
+    _BEFORE.clear()
+    _BEFORE.update(_runtime_stamp())
+
+
+def pytest_sessionfinish(session, exitstatus):
+    after = _runtime_stamp()
+    touched = sorted(os.path.basename(f) for f in set(after) | set(_BEFORE) if after.get(f) != _BEFORE.get(f))
+    if touched and not os.environ.get("ALLOW_RUNTIME_WRITES"):
+        print("\nRUNTIME FILES TOUCHED BY THE TESTS: " + ", ".join(touched))
+        session.exitstatus = 1

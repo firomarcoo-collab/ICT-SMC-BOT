@@ -898,3 +898,6 @@ Audit log of refusal reasons (`opportunity_audit.jsonl`), adaptive 300 s / 60 s 
 
 ### Vote evaluator (21 Dec 2026)
 `vote_evaluator.py` merges the SMC Prime / ICT Session Scalper / Order Flow Pulse votes into one result (votes for, votes against, conflicts, independent evidence families). Same-wave evidence (FVG, CE, OB, IFVG) counts once; counter-H1 or H1/H4 opposition needs more families (`VOTE_MIN_FAMILIES_COUNTER`, default 7 of 8); aligned entries only log a shortfall unless `VOTE_FAMILIES_ENFORCE=1`. The result is written to `opportunity_audit.jsonl` (code `LOW_CONFLUENCE`) and shown on the app cards. Signals only.
+
+### XAUUSD trial (23 Dec 2026)
+`SYMBOLS=XAUUSD python ict_alerts.py` writes one lifecycle record per opportunity to `xauusd_trial.jsonl` (survives restarts; virtual trades are followed on closed M5 candles, results in R, never on MT5 prices). `python trial_report.py` prints the daily report (`--all`, `--day YYYY-MM-DD`, `--json`). Ratios appear only after 30 finished trades. Tests never touch these files.

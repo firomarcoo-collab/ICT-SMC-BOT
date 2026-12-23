@@ -916,6 +916,14 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
     if status != "LIVE":
         rejections.log(market, None, "BLOCKED", [f"data {status}"], now_ts)
         return f"{name}: SELECTIVE WAIT (data {status})", None, False
+    try:                                                              # XAUUSD trial journal: the price basis in use, and the virtual trade followed on CLOSED M5 candles
+        import trial_journal
+        if trial_journal.enabled(market):
+            _st = _STICKY.get(inst["id"])
+            trial_journal.set_source(market, _st[0] if _st and time.time() < _st[1] else inst["id"], offset, now_ts)
+            trial_journal.follow(market, selective.closed_only(data["m5"], 300, now_ts), now_ts)
+    except Exception as e:                                            # noqa: BLE001
+        log.info("trial journal follow skipped for %s: %s", name, e)
     try:                                                              # three extra strategies, SHADOW only: logged, never alerted
         import trend_strategies
         if trend_strategies.enabled():
@@ -1776,6 +1784,8 @@ def run():
                             opportunities.sync_unified(mkt, now_ts)
                             opportunities.note_decision(mkt, now_ts, log)
                             opportunities.tick(now_ts)
+                            import trial_journal
+                            trial_journal.sync(mkt, now_ts)          # XAUUSD only: one lifecycle record per opportunity id (xauusd_trial.jsonl)
                         except Exception as e:                       # noqa: BLE001
                             log.info("opportunity bookkeeping skipped for %s: %s", mkt, e)
                         gw = unified_engine.gold_watch(mkt, now_ts) if not lagging else None
