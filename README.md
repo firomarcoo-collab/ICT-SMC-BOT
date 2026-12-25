@@ -904,3 +904,6 @@ Audit log of refusal reasons (`opportunity_audit.jsonl`), adaptive 300 s / 60 s 
 
 ### IFVG HOLD and the vote tally
 A closed candle inside an IFVG without a prior liquidity sweep (or with H1 + M15 structure both against) is shown as `IFVG HOLD` (watch only), with the code `NO_SWEEP` / `HARD_CONFLICT` in `opportunity_audit.jsonl`. Cards show a display-only tally such as `2/3 - SMC+ICT`; SMC Prime remains the absolute veto. Alerts only, no orders.
+
+### Selective Strategy Expansion (off by default)
+`ADDONS_MODE=observe` (log only) or `enforce` (hold a CONFIRMED back) switches on the market-regime classifier and the Wyckoff / Volume Profile / VWAP / Breakout / Momentum / Ichimoku / Volatility evidence engines (see PROJECT_STATUS.md). They never create an entry, never override SMC Prime, NEWS_BLOCK, STALE_DATA or the Spread Guard, and an engine without valid data is neutral. `python addons_market_report.py` shows which engines each market can use. Alerts only.

@@ -25,7 +25,7 @@ def isolated_defaults(monkeypatch, tmp_path):
     for _v, _n in (("OPP_AUDIT_FILE", "opportunity_audit.jsonl"), ("APP_SNAPSHOT_FILE", "app_snapshot.json"), ("STATE_FILE", "signals_state.json"),
                    ("RESULTS_FILE", "results.csv"), ("INVESTING_CACHE_FILE", "investing_news_cache.json"), ("OFFSETS_FILE", "offsets.json"),
                    ("REVIEW_FILE", "ai_review.json"), ("ALERTS_STATE_FILE", "alerts_state.json"), ("DECISIONS_FILE", "decisions.csv"),
-                   ("REJECTIONS_FILE", "rejections.log"), ("ZONE_SEEN_FILE", "zone_seen.json"), ("XAUUSD_TRIAL_FILE", "xauusd_trial.jsonl")):
+                   ("REJECTIONS_FILE", "rejections.log"), ("ZONE_SEEN_FILE", "zone_seen.json"), ("XAUUSD_TRIAL_FILE", "xauusd_trial.jsonl"), ("EVIDENCE_LEDGER_FILE", "evidence_ledger.jsonl")):
         monkeypatch.setenv(_v, str(tmp_path / _n))
     monkeypatch.setenv("JOURNAL_FILE", str(tmp_path / "journal.csv"))
     monkeypatch.setenv("SHADOW_FILE", str(tmp_path / "shadow_scores.jsonl"))

@@ -1150,6 +1150,9 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
             elif (why := _protocol_block(d, market, res, now_ts)):
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [why]
+            elif (ad := _addons_block(res, market, now_ts)):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [ad]
             else:
                 m = res["main"]
                 proto_text, proto_grade, proto_extra = _protocol_text(d, market, res, digits, now_ts)
@@ -1258,6 +1261,17 @@ def _final_gate(res, market, now_ts, fresh):
     except Exception:                                              # noqa: BLE001  (a broken check never blocks a valid entry silently: it is the same rules the decision already used)
         return None
     return None
+
+
+def _addons_block(res, market, now_ts):
+    """Selective Strategy Expansion (addons.py): ADDONS_MODE off (default) = nothing; observe = ledger + audit only; enforce = a regime / evidence veto after every
+    existing gate (it can only hold a CONFIRMED back, never create one). Returns the reason or ''. Never raises."""
+    try:
+        import addons
+        r = addons.review(res, market, now_ts)
+        return ("add-on evidence: " + r[1]) if r else ""
+    except Exception:                                              # noqa: BLE001
+        return ""
 
 
 def _ai(res, now_ts):

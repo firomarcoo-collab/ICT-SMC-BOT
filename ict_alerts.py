@@ -1784,6 +1784,12 @@ def run():
                                                                                     900 if _m15 else 300, now_ts)
                         except Exception:                            # noqa: BLE001  (the AI then answers from the numbers only: status 'limited')
                             unified_engine.CONFIRM_BARS.pop(mkt, None)
+                        try:                                         # closed M15 / H1 candles for the add-on layer (ADDONS_MODE; off by default)
+                            import addons
+                            if addons.mode() != "off":
+                                addons.BARS[mkt] = {"m15": get_candles(INSTRUMENTS[name], "15m"), "h1": get_candles(INSTRUMENTS[name], "1h")}
+                        except Exception:                            # noqa: BLE001
+                            pass
                         uni = unified_engine.run_market(mkt, now_ts, INSTRUMENTS[name].get("digits", 2), fresh=not lagging,
                                                         gate=analysis_gate(name, now_ts, offsets) if trade_analysis.enabled() else None)
                         try:                                         # a stuck WATCH / ARMED idea says why (TTL, candle, score, H1, R:R ...), also in the log
