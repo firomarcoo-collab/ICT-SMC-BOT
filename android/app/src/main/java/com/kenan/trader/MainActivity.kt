@@ -340,6 +340,19 @@ class MainActivity : Activity() {
             protoCard.addView(tv(if (wk) "🔒 عطلة نهاية الأسبوع: الأسواق مغلقة عدا الكريبتو (BTCUSD مفتوح). لا تأكيدات جديدة على الذهب والفوركس والمؤشرات حتى الافتتاح."
                                  else if (cl != null && cl.length() > 0) "بعض الأسواق مغلقة الآن" else "🟢 الأسواق مفتوحة", 12f, if (wk) GOLD else GREEN, true).apply { setPadding(0, dp(6), 0, dp(2)) })
         }
+        val mst = s.optJSONObject("market_status")
+        if (mst != null) {
+            protoCard.addView(tv("MARKET STATUS", 13f, TEXT, true).apply { setPadding(0, dp(8), 0, dp(2)) })
+            val rows = mst.optJSONArray("rows")
+            if (rows != null) for (i in 0 until rows.length()) {
+                val r = rows.getJSONObject(i)
+                val stt = r.optString("state")
+                val dts = r.optLong("data_ts", 0L)
+                val hm = if (dts > 0) " | بيانات " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(dts * 1000)) else ""
+                val why = if (r.optBoolean("tradable")) "مراقبة" else r.optString("reason")
+                protoCard.addView(tv("${r.optString("market")} — $stt — $why$hm", 11f, if (stt == "OPEN") GREEN else if (stt == "EARLY_CLOSE") GOLD else MUTED))
+            }
+        }
         val zone = p.optString("kill_zone")
         protoCard.addView(tv(if (zone.isNotEmpty() && zone != "null") "داخل نافذة التداول: $zone (بتوقيت عمّان)" else "خارج نوافذ التداول (لندن 10:00-12:00، نيويورك 15:30-18:30 عمّان)",
             13f, if (zone.isNotEmpty() && zone != "null") GREEN else GOLD, true).apply { setPadding(0, dp(6), 0, dp(2)) })
@@ -560,6 +573,8 @@ class MainActivity : Activity() {
             "AWAITING_CONFIRMATION" -> "ARMED: السعر عند المنطقة وتنتظر شمعة التأكيد وباقي الشروط. انتظر ولا تدخل قبل تنبيه UNIFIED CONFIRMED."
             "CONFIRMED_ENTRY" -> if (o.has("valid") && !o.optBoolean("valid")) "مؤكدة لكن انتهت مهلة الدخول: لا تدخل الآن." else "دخول مؤكد من المحرك الموحد: راجع السبريد والخبر ثم قرر بنفسك في MT5."
             "INVALIDATED" -> "أُبطلت: لا تدخل، وابحث عن فكرة جديدة."
+            "MARKET_CLOSED" -> "السوق أُغلق (عطلة أو خارج الجلسة): توقفت صلاحية الدخول. الفكرة لم تُبطَل، لكن لا تدخل الآن."
+            "MARKET_SUSPENDED" -> "بيانات السوق قديمة أو غير متاحة: لا تدخل حتى تعود بيانات سليمة."
             else -> "انتهت صلاحيتها."
         })
         val blk = o.optString("blocked_by")
@@ -704,6 +719,8 @@ class MainActivity : Activity() {
                 "AWAITING_CONFIRMATION" -> "ARMED - بانتظار التأكيد" to GOLD
                 "WATCH" -> "مراقبة" to MUTED
                 "INVALIDATED" -> "أُبطلت ✖" to RED
+                "MARKET_CLOSED" -> "السوق مغلق - توقفت صلاحية الدخول ⏸" to GOLD
+                "MARKET_SUSPENDED" -> "السوق معلّق (بيانات غير صالحة) ⏸" to GOLD
                 else -> "انتهت" to MUTED
             }
             val c = card(color)
@@ -742,7 +759,7 @@ class MainActivity : Activity() {
             o.optJSONObject("votes")?.optString("tally")?.takeIf { it.isNotEmpty() && it != "null" }?.let { c.addView(tv("التصويت: $it", 12f, MUTED).apply { setPadding(0, dp(2), 0, 0) }) }
             if (st == "CONFIRMED_ENTRY" && o.has("valid") && !o.optBoolean("valid")) c.addView(tv("انتهت مهلة الدخول: تابع إدارة الصفقة فقط ولا تدخل الآن.", 12f, RED, true).apply { setPadding(0, dp(4), 0, 0) })
             if (st == "CONFIRMED_ENTRY" && counter) c.addView(badge("⚠ عكس H1 - مخاطرة مخفّفة (نصف المخاطرة)", RED, ONACC).apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, 0) })
-            if (st != "CONFIRMED_ENTRY" && st != "INVALIDATED" && st != "EXPIRED") {
+            if (st != "CONFIRMED_ENTRY" && st != "INVALIDATED" && st != "EXPIRED" && st != "MARKET_CLOSED" && st != "MARKET_SUSPENDED") {
                 val vd = snapshot()?.optJSONObject("verdicts")?.optJSONObject(o.optString("market"))
                 if (vd != null && !vd.isNull("score")) {
                     val sc = vd.optDouble("score"); val th = vd.optDouble("threshold")
@@ -773,7 +790,7 @@ class MainActivity : Activity() {
             }
             c.addView(tv("آخر تحديث " + fmt.format(Date(o.optLong("ts") * 1000)), 10f, MUTED))
             addAiButton(c, o, true)
-            if (st != "INVALIDATED" && st != "EXPIRED") c.addView(tv("فتح الشارت ◂", 13f, GREEN, true).apply {
+            if (st != "INVALIDATED" && st != "EXPIRED" && st != "MARKET_CLOSED" && st != "MARKET_SUSPENDED") c.addView(tv("فتح الشارت ◂", 13f, GREEN, true).apply {
                 background = shape(FIELD, 12, GREEN)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(8), 0, 0) }

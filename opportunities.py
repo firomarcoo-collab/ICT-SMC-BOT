@@ -19,7 +19,7 @@ import os
 import time
 
 RANK = {"WATCH": 1, "AWAITING_CONFIRMATION": 2, "CONFIRMED_ENTRY": 3}
-FINAL = ("INVALIDATED", "EXPIRED")
+FINAL = ("INVALIDATED", "EXPIRED", "MARKET_CLOSED", "MARKET_SUSPENDED")   # the last two: the MARKET stopped (calendar / data), the analysis itself was not refuted
 STAGE = {"STATE_FLIP": "WATCH", "REVERSAL_STAGE3": "WATCH", "ZONE_APPROACH": "WATCH",
          "ZONE_ENTRY": "AWAITING_CONFIRMATION", "RETEST": "AWAITING_CONFIRMATION", "IFVG_RETEST": "AWAITING_CONFIRMATION",
          "IFVG_CONFIRMED": "AWAITING_CONFIRMATION", "IFVG_HOLD": "WATCH"}
@@ -29,7 +29,8 @@ KEEP = 24 * 3600                # final / expired rows stay visible for a day
 TOL = 0.004                     # two anchors within 0.4% of the price belong to the same idea
 MAX_ROWS = 40
 CYCLE = 6 * 3600                # after INVALIDATED the same idea (same pair, side, anchor) cannot be promoted again for this long
-LABEL = {"WATCH": "WATCH", "AWAITING_CONFIRMATION": "ARMED", "CONFIRMED_ENTRY": "CONFIRMED", "INVALIDATED": "INVALIDATED", "EXPIRED": "EXPIRED"}
+LABEL = {"WATCH": "WATCH", "AWAITING_CONFIRMATION": "ARMED", "CONFIRMED_ENTRY": "CONFIRMED", "INVALIDATED": "INVALIDATED", "EXPIRED": "EXPIRED",
+         "MARKET_CLOSED": "MARKET CLOSED", "MARKET_SUSPENDED": "MARKET SUSPENDED"}
 
 
 def ttl_watch(market):
@@ -134,7 +135,7 @@ def _session(now):
         return ""
 
 
-ORDER = {"CONFIRMED_ENTRY": 0, "AWAITING_CONFIRMATION": 1, "WATCH": 2, "INVALIDATED": 3, "EXPIRED": 4}
+ORDER = {"CONFIRMED_ENTRY": 0, "AWAITING_CONFIRMATION": 1, "WATCH": 2, "INVALIDATED": 3, "EXPIRED": 4, "MARKET_CLOSED": 5, "MARKET_SUSPENDED": 5}
 
 
 def _store(mod, d):
@@ -348,7 +349,7 @@ def reason_kind(text):
     return "OTHER"
 
 
-TIME_MARKET = {"MARKET_CLOSED", "WAITING_CONFIRMATION_CANDLE", "TTL_EXPIRED", "FEED_LATE", "NEWS_BLOCK"}       # about WHEN: the clock, the market, the data, the news
+TIME_MARKET = {"MARKET_CLOSED", "MARKET_SUSPENDED", "MARKET_UNKNOWN", "WAITING_CONFIRMATION_CANDLE", "TTL_EXPIRED", "FEED_LATE", "NEWS_BLOCK"}       # about WHEN: the clock, the market, the data, the news
 HOUSEKEEPING = {"DUPLICATE_SUPPRESSED"}                                                                      # an alert merged or dropped as a repeat
 # everything else is TECHNICAL: the setup itself failed a rule (LOW_RR, LOW_SCORE, COUNTER_H1_GATED, INVALIDATION_MISMATCH, NO_CONFIRM_CANDLE, SPREAD_TOO_WIDE, MODULES ...)
 
@@ -459,6 +460,38 @@ def _fast_cfg():
         except ValueError:
             return float(default)
     return int(num("FAST_MAX", 4)), num("FAST_HOLD_S", 1800), num("FAST_NEAR_SCORE", 60)
+
+
+def market_hold(market, state, reason, now=None):
+    """The MARKET stopped (not the idea): calendar CLOSED / HOLIDAY / PRE / POST -> MARKET_CLOSED for every open idea of that market (a confirmed entry loses its
+    entry validity too); STALE_DATA / DATA_UNAVAILABLE -> MARKET_SUSPENDED for CONFIRMED entries only (a watch idea is not thrown away for a data hiccup).
+    Both are separate from INVALIDATED (the setup was not refuted) and are written to the audit log. Returns the number of rows changed. Never raises."""
+    try:
+        now = int(now or time.time())
+        market = _canon(market)
+        new = "MARKET_SUSPENDED" if state in ("STALE_DATA", "DATA_UNAVAILABLE") else "MARKET_CLOSED"
+        mod, d = _snap()
+        n = 0
+        for it in _items(d).values():
+            if it["market"] != market or it["status"] in FINAL:
+                continue
+            if new == "MARKET_SUSPENDED" and it["status"] != "CONFIRMED_ENTRY":
+                continue
+            if it["status"] == "CONFIRMED_ENTRY":
+                try:
+                    import unified_engine
+                    unified_engine.suspend_entry(market, new, f"{state}: {reason}", now)
+                except Exception:                                  # noqa: BLE001
+                    pass
+            it.update(status=new, ts=now, why=f"{state}: {reason}"[:160])
+            it.setdefault("history", []).append([new, now])
+            n += 1
+        if n:
+            _store(mod, d)
+            audit(new, market, None, f"{n} idea(s) stopped: {state}: {reason}", now)
+        return n
+    except Exception:                                              # noqa: BLE001
+        return 0
 
 
 def fast_markets(markets, now=None):

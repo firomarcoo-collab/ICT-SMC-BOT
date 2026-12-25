@@ -857,6 +857,56 @@ def load_offsets(env, names=None):
     return {k: v for k, v in out.items() if names is None or k in names}
 
 
+def _calendar_open(market, now_ts):
+    """Calendar verdict for the data stamp (a closed market is 'closed', not 'stale'). MARKET_HOURS_GATE=0 keeps the old weekend-only check."""
+    if os.environ.get("MARKET_HOURS_GATE", "1") == "0":
+        return markets.market_open(market, now_ts)
+    try:
+        import market_availability
+        return market_availability.calendar_open(market, now_ts)
+    except Exception:                                              # noqa: BLE001
+        return markets.market_open(market, now_ts)
+
+
+_AVAIL_PREV = {}                                                   # market -> last non-tradable group handled (the FSM hold is applied once per change)
+
+
+def availability_cycle(names, now_ts, notify_fn=None):
+    """Smart Market Availability: the markets to analyse this cycle (calendar OPEN / last early-close hour), best recent opportunity first. Closed markets are not
+    scanned and produce no analysis alert; one text per state CHANGE (never every minute); open ideas of a market that just stopped are put on MARKET_CLOSED /
+    MARKET_SUSPENDED; the MARKET STATUS block goes to the app snapshot. MARKET_HOURS_GATE=0 = off (all names). Never raises: on error every name is scanned."""
+    try:
+        if os.environ.get("MARKET_HOURS_GATE", "1") == "0":
+            return list(names)
+        import market_availability
+        import opportunities
+        by = {markets.canonical(n): n for n in names}
+        dec = (unified_engine._load().get("decision") or {})
+        scores = {m: (dec.get(m) or {}).get("score") for m in by}
+        health = {m: DATA_HEALTH.get(by[m]) for m in by if DATA_HEALTH.get(by[m])}
+        rep = market_availability.report(list(by), now_ts, health, scores)
+        for r in rep["markets"]:
+            m = r["market"]
+            grp = r["state"] if r["state"] not in ("OPEN", "EARLY_CLOSE") else "OPEN"
+            if grp != "OPEN" and _AVAIL_PREV.get(m) != grp:
+                opportunities.market_hold(m, r["state"], r["reason"], now_ts)
+            _AVAIL_PREV[m] = grp
+        for t in market_availability.transitions(rep):
+            print(f"[market] {t}", flush=True)
+            if notify_fn:
+                notify_fn(t)
+        try:
+            import app_snapshot
+            app_snapshot.record_market_status(rep)
+        except Exception:                                          # noqa: BLE001
+            pass
+        ok_cal = [by[m] for m in market_availability.prioritize([m for m in by if market_availability.calendar_open(m, now_ts)], scores)]
+        return ok_cal
+    except Exception as e:                                         # noqa: BLE001
+        log.info("availability cycle skipped: %s", e)
+        return list(names)
+
+
 def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=None, lang="en",
                    news=None, news_block=False, balance=0.0, risk_percent=0.5, contracts=None, news_status=None):
     """Runs the selective engine for one market.
@@ -911,7 +961,7 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
         _prev = {"price": _prev.get("price"), "ts": _prev.get("ts")} if (_prev.get("feed") or {}).get("ok") else None
         _sticky = _STICKY.get(inst["id"])
         _h = data_integrity.assess(market, data.get("m5") if connected else None, now_ts, f"{inst['source']}:{inst['id']}", _lf.get("ts"), _lf.get("cached", False),
-                                   feed_lag_sec(name), _prev, bool(_sticky and time.time() < _sticky[1]), markets.market_open(market, now_ts))
+                                   feed_lag_sec(name), _prev, bool(_sticky and time.time() < _sticky[1]), _calendar_open(market, now_ts))
         if not connected:
             _h["problems"].append("feed unreachable")
         DATA_HEALTH[name] = _h
@@ -1643,8 +1693,10 @@ def run():
     last_zones_report = 0
     us_names = [n for n in names if markets.canonical(n) in US_INDEX_MARKETS and str(INSTRUMENTS[n]["id"]).startswith("^")]
     us_open = None
+    names_all = list(names)
     while True:
         now_ts = int(time.time())
+        names = availability_cycle(names_all, now_ts, notify)   # only markets that are really open are analysed (closed / holiday markets are skipped)
         if us_names and use_selective and os.environ.get("US_HOURS_ONLY", "1") != "0":
             us_open, us_msg = extras.us_session_event(us_open, now_ts, " / ".join(us_names))
             if us_msg:
@@ -1653,7 +1705,7 @@ def run():
             last_report = now_ts
             try:
                 import report_tools
-                print(report_tools.market_report(names, now_ts, wait_stats, offsets, hour_signals), flush=True)
+                print(report_tools.market_report(names_all, now_ts, wait_stats, offsets, hour_signals), flush=True)
             except Exception as e:   # a report must never stop the bot
                 log.warning("market report failed: %s", e)
         if trades_report_minutes and now_ts - last_trades_report >= trades_report_minutes * 60:
@@ -1726,7 +1778,7 @@ def run():
         if offsets_file_stamp() != offsets_stamp:       # calc_offset.py saved a new value: use it without a restart
             offsets_stamp = offsets_file_stamp()
             offsets.clear()
-            offsets.update(load_offsets(os.environ, names))
+            offsets.update(load_offsets(os.environ, names_all))
             print(f"Price offsets updated: {offsets}", flush=True)
         _gn = unified_engine.guard_notice(now_ts)       # daily loss limit reached: one notice per UTC day, nothing is closed
         if _gn:

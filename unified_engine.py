@@ -1131,9 +1131,17 @@ def run_market(market, now_ts, digits=2, fresh=True, gate=None):
                 why = _corr_block(d, market, res["side"], now_ts)
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [why]
-            elif not _market_open(res, now_ts):
+            elif not _market_open(res, now_ts):                    # the original weekend gate stays (markets.weekend_closed)
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = ["market closed (weekend): no new CONFIRMED entry until it reopens (crypto is not affected)"]
+            elif (mb := _market_block(res, now_ts)):
+                d["decision"][market]["decision"] = "WAIT"
+                d["decision"][market]["reasons"] = [f"market closed: {mb}: no new CONFIRMED entry until it is OPEN with fresh data (crypto follows its own data health)"]
+                try:
+                    import opportunities
+                    opportunities.audit("MARKET_UNKNOWN" if mb.startswith("UNKNOWN") else "MARKET_CLOSED", market, res.get("side"), mb, now_ts)
+                except Exception:                                  # noqa: BLE001
+                    pass
             elif (dead := _dead_cycle(res, now_ts)):
                 d["decision"][market]["decision"] = "WAIT"
                 d["decision"][market]["reasons"] = [dead]
@@ -1292,6 +1300,38 @@ def _market_open(res, now_ts):
         return markets.market_open(res["market"], now_ts)
     except Exception:                                              # noqa: BLE001
         return True
+
+
+def _market_block(res, now_ts):
+    """The Market Availability Guard in front of the final decision: '' when the calendar says OPEN, else 'STATE: reason' (CLOSED, HOLIDAY, PRE_MARKET,
+    POST_MARKET, EARLY_CLOSE last hour, UNKNOWN). Votes, scores and a moving price (a PAXG stand-in trades on a gold holiday) cannot override it.
+    MARKET_HOURS_GATE=0 switches it off (tests). Never raises; an internal error falls back to the old weekend check."""
+    try:
+        if os.environ.get("MARKET_HOURS_GATE", "1") == "0":
+            return ""
+        import market_availability
+        return market_availability.block_reason(res["market"], now_ts)
+    except Exception:                                              # noqa: BLE001
+        return "" if _market_open(res, now_ts) else "CLOSED: weekend"
+
+
+def suspend_entry(market, kind, reason, now_ts=None):
+    """The market stopped while a CONFIRMED entry was still waiting: its entry validity ends (expires = now) and the reason is stored on the signal. A trade the
+    user already took is not touched. Returns True when something changed."""
+    try:
+        now_ts = int(now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp())
+        d = _load()
+        ch = False
+        for sid, a in d["active"].items():
+            if a.get("market") == market and a.get("status") == "ACTIVE" and a.get("expires") and a["expires"] > now_ts:
+                a["expires"] = now_ts
+                a["market_hold"] = f"{kind}: {reason}"[:160]
+                ch = True
+        if ch:
+            _save(d)
+        return ch
+    except Exception:                                              # noqa: BLE001
+        return False
 
 
 def _dead_cycle(res, now_ts):

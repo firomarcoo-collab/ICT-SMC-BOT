@@ -907,3 +907,6 @@ A closed candle inside an IFVG without a prior liquidity sweep (or with H1 + M15
 
 ### Selective Strategy Expansion (off by default)
 `ADDONS_MODE=observe` (log only) or `enforce` (hold a CONFIRMED back) switches on the market-regime classifier and the Wyckoff / Volume Profile / VWAP / Breakout / Momentum / Ichimoku / Volatility evidence engines (see PROJECT_STATUS.md). They never create an entry, never override SMC Prime, NEWS_BLOCK, STALE_DATA or the Spread Guard, and an engine without valid data is neutral. `python addons_market_report.py` shows which engines each market can use. Alerts only.
+
+### Smart Market Availability
+Closed / holiday markets are skipped automatically (calendar per market class, daylight saving handled, holidays computed for any year) and can never reach UNIFIED CONFIRMED; BTCUSD keeps being analysed while the traditional markets are shut if its data is fresh. Broker-specific closures: `market_calendar.json`; check the rules with `python market_availability.py --verify`. `MARKET_HOURS_GATE=0` switches it off. Alerts only.

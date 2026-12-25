@@ -199,6 +199,20 @@ def market_state(state, now_ts):
     return out
 
 
+def record_market_status(rep):
+    """The MARKET STATUS block for the app: per market state, reason, data time. Never raises."""
+    try:
+        import market_availability
+        d = _load()
+        d["market_status"] = {"ts": rep["ts"], "text": market_availability.render(rep), "open": rep["open"], "closed": rep["closed"], "eligible": rep["eligible"],
+                              "invalid_data": rep["invalid_data"], "closing_soon": rep["closing_soon"],
+                              "rows": [{k: r.get(k) for k in ("market", "state", "reason", "tradable", "local", "closes_in_min", "opens_in_min")} | {"data_ts": (r.get("data") or {}).get("candle_ts")}
+                                       for r in rep["markets"]]}
+        _save(d)
+    except Exception:                                              # noqa: BLE001
+        pass
+
+
 def record_protocol(now_ts=None, min_interval=20):
     """Writes protocol_status into the snapshot. Never raises."""
     try:
