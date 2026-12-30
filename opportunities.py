@@ -411,6 +411,11 @@ def note_decision(market, now=None, logger=None):
             audit("SCALPER_" + sc["state"], market, dec.get("side"), f"ICT Session Scalper {sc['state']} ({sc['points']:+.1f} points, session factor {sc['factor']}): context weight, no veto", now)
         if sc:
             _SCALPER_SEEN[market] = (sc["state"], dec.get("side"))
+        try:                                                       # per-condition PASS / FAIL / PENDING / DATA UNAVAILABLE (read-only; never decides anything)
+            import confirmation_diagnostics as cdx
+            diag = cdx.compact(cdx.build(market, now))
+        except Exception:                                          # noqa: BLE001
+            diag = []
         reasons = dec.get("reasons") or []
         text = str(reasons[0]) if reasons else ""
         if str(dec.get("decision", "")).startswith("CONFIRMED"):
@@ -419,6 +424,9 @@ def note_decision(market, now=None, logger=None):
         for it in items.values():
             if it["market"] != market or it["status"] not in ("WATCH", "AWAITING_CONFIRMATION"):
                 continue
+            if diag and it.get("diag") != diag:
+                it["diag"] = diag
+                changed = True
             if it.get("blocked_kind") != kind or it.get("blocked_by") != (text[:200] or None):
                 if text:
                     audit(kind, market, it["side"], f"{LABEL[it['status']]}: {text}" + _votes_text(dec.get("votes")), now)

@@ -409,3 +409,14 @@ Goal: fewer, better UNIFIED CONFIRMED. **`ADDONS_MODE=off` is the default: nothi
 - LEGACY WARNING: `ICT_SMC_AutoTrader.mq5` is an old MT5 Expert Advisor that places Limit orders (`CTrade.BuyLimit/SellLimit`). It is unmodified, NOT part of the Python / APK run, and must not be run on a live account.
 - Not verified: behaviour on real feeds / the phone (7-day Termux trial pending), Kotlin side (compiled only by GitHub Actions). Estimated R is approximate; no improvement is proven.
 
+## Phase 1 clean-up (branch `feature/confirm-cleanup`, from kenan-v2, NOT committed) - no behaviour change
+- Done: `unified_engine` docstring said "min 80"; it now says 75 (the code was already 75). README states the current thresholds in one place.
+- Measured duplicates (`test_indicator_consistency.py`, 7 tests): RSI x3 identical; simple ATR x3 identical; four ATR definitions overall (Wilder / simple / structure / displacement) are different on purpose-or-history; VWAP value is shared but the session anchor differs between the main chain (`indicators.session_start`) and the quant matrix (`indicators_quant.session_start`) for forex, gold and US indices.
+- NOT done, needs a decision: unify the VWAP anchor and the ATR definition (changes scores and the +-2 sigma veto, so it must be measured on history first). Intermarket (DXY / VIX / US10Y) waits for you to verify the free sources on the phone.
+
+- Added `vwap_anchor_compare.py` (+ `test_vwap_anchor_compare.py`, 5 tests on INVENTED candles): measurement of the two VWAP anchors on real CSV candles. **It has NOT been run on real data** (no market data in the build environment): the decision to unify the anchors waits for your run of it on the phone.
+
+## Confirmation diagnostics (branch `feature/confirmation-diagnostics`, from `feature/confirm-cleanup`) - read only
+- Root cause of "ARMED stuck, no live signal, 0/0": the ARMED card comes from a zone alert; CONFIRMED needs a live main-chain signal. 0/0 was a default (counts are computed only when a main signal exists). The diagnostics could not tell FAIL from DATA UNAVAILABLE (`checks={}` on early exits) and the WAIT status was not recorded for single-profile scans / was overwritten by the last profile.
+- New `confirmation_diagnostics.py` (PASS / FAIL / PENDING / DATA UNAVAILABLE per condition), `record_main_status` keeps the closest profile + per-profile map, `ict_alerts` records the single-profile WAIT, `vote_evaluator.compact` gives `None` instead of 0/0 when not evaluated, `opportunities.note_decision` stores `diag` on WATCH / ARMED cards, `unified_board.py` lists markets that only have a status, Kotlin card shows the list. Tests: `test_confirmation_diagnostics.py` (15).
+- Not changed: `selective.py`, any condition / threshold / weight / veto. Displacement stays DATA UNAVAILABLE while the chain waits (it is only reported with a live signal). Not verified: the Kotlin edit (GitHub Actions only), real BTC state on the phone.

@@ -752,8 +752,18 @@ class MainActivity : Activity() {
                     val scl = v.optJSONObject("scalper")
                     val sclTxt = if (scl == null) "" else "\nScalper (ترجيح فقط): " + when (scl.optString("state")) { "SUPPORT" -> "يدعم"; "CONTRARY" -> "عكس الاتجاه"; "IGNORED" -> "متجاهَل"; else -> "غائب (محايد)" } +
                         String.format(Locale.US, " %+.1f نقطة", scl.optDouble("points"))
-                    c.addView(tv("أصوات مع: " + names("for") + "  |  ضد: " + names("against") + "  |  أدلة مستقلة " + v.optInt("families") + "/" + v.optInt("needed") +
+                    c.addView(tv("أصوات مع: " + names("for") + "  |  ضد: " + names("against") + "  |  أدلة مستقلة " + (if (v.isNull("families") || !v.has("families")) "غير مقيَّمة (لا إشارة أساسية)" else v.optInt("families").toString() + "/" + v.optInt("needed")) +
                         (if (cf != null && cf.length() > 0) "\nتعارض: " + (0 until cf.length()).joinToString("؛ ") { cf.optString(it) } else "") + sclTxt, 11f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
+                }
+            }
+            o.optJSONArray("diag")?.let { dg ->
+                if ((st == "WATCH" || st == "AWAITING_CONFIRMATION") && dg.length() > 0) {
+                    for (i in 0 until dg.length()) {
+                        val r = dg.optJSONArray(i) ?: continue
+                        val state = r.optString(1)
+                        val (label, col) = when (state) { "PASS" -> "✔ تحقق" to GREEN; "FAIL" -> "✘ لم يتحقق" to RED; "PENDING" -> "… بانتظار" to GOLD; else -> "؟ لا بيانات" to MUTED }
+                        c.addView(tv(label + " — " + r.optString(0) + ": " + r.optString(2), 11f, col).apply { setPadding(0, dp(1), 0, 0) })
+                    }
                 }
             }
             o.optJSONObject("votes")?.optString("tally")?.takeIf { it.isNotEmpty() && it != "null" }?.let { c.addView(tv("التصويت: $it", 12f, MUTED).apply { setPadding(0, dp(2), 0, 0) }) }

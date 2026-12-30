@@ -1099,6 +1099,8 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
         # the same setup is never sent twice); when all wait, the first profile's reason is shown
         r = selective.process(market, data, now_ts, store, cfg, spread, commission_price, status,
                               calendar=structure.calendar_for(inst["source"]))
+        if len(candidates[0]) < 2:                                                   # ranked_candidates skips a single profile: keep its WAIT reason for the diagnostics
+            unified_engine.record_main_status(market, r, now_ts, cfg.profile)
         if res is None or r["action"] != "WAIT":
             res = r
         if r["action"] != "WAIT":
