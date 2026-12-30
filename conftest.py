@@ -5,6 +5,12 @@ import pytest
 def isolated_defaults(monkeypatch, tmp_path):
     """Older tests check the classic alert text (the KENAN layout has its own tests that set SIGNAL_FORMAT=kenan), and no test
     may write its alert / zone memory files into the project folder."""
+    for _m in ("opportunity_history", "run_context"):         # in-process caches of the new recorders must not leak from one test (one tmp folder) to the next
+        try:
+            _mod = __import__(_m)
+            getattr(_mod, "reset", getattr(_mod, "reset_cache", lambda: None))()
+        except Exception:                                      # noqa: BLE001
+            pass
     monkeypatch.setenv("SIGNAL_FORMAT", "classic")
     monkeypatch.setenv("ALERT_LANG", "en")                      # the shipped default is Arabic; Arabic tests set it themselves
     monkeypatch.setenv("ALERT_TEXT_DIR", str(tmp_path / "alert_texts"))
@@ -25,7 +31,7 @@ def isolated_defaults(monkeypatch, tmp_path):
     for _v, _n in (("OPP_AUDIT_FILE", "opportunity_audit.jsonl"), ("APP_SNAPSHOT_FILE", "app_snapshot.json"), ("STATE_FILE", "signals_state.json"),
                    ("RESULTS_FILE", "results.csv"), ("INVESTING_CACHE_FILE", "investing_news_cache.json"), ("OFFSETS_FILE", "offsets.json"),
                    ("REVIEW_FILE", "ai_review.json"), ("ALERTS_STATE_FILE", "alerts_state.json"), ("DECISIONS_FILE", "decisions.csv"),
-                   ("REJECTIONS_FILE", "rejections.log"), ("ZONE_SEEN_FILE", "zone_seen.json"), ("XAUUSD_TRIAL_FILE", "xauusd_trial.jsonl"), ("EVIDENCE_LEDGER_FILE", "evidence_ledger.jsonl"), ("MARKET_STATUS_FILE", "market_status.json"), ("MARKET_CALENDAR_FILE", "market_calendar.json")):
+                   ("REJECTIONS_FILE", "rejections.log"), ("ZONE_SEEN_FILE", "zone_seen.json"), ("XAUUSD_TRIAL_FILE", "xauusd_trial.jsonl"), ("EVIDENCE_LEDGER_FILE", "evidence_ledger.jsonl"), ("MARKET_STATUS_FILE", "market_status.json"), ("MARKET_CALENDAR_FILE", "market_calendar.json"), ("FEED_GUARD_FILE", "feed_guard.json"), ("FEED_GUARD_LOG", "feed_guard.jsonl"), ("PERF_STATE_FILE", "perf_state.json"), ("PERF_METRICS_FILE", "perf_metrics.jsonl"), ("BTC_STATE_FILE", "btc_state.json"), ("BTC_LOG_FILE", "btc_log.jsonl"), ("TARGET_PLAN_LOG", "target_plan.jsonl"), ("RUN_CONTEXT_FILE", "run_context.jsonl"), ("OPP_HISTORY_FILE", "opportunity_history.jsonl"), ("MANUAL_TRADES_FILE", "manual_trades.jsonl"), ("WEIGHT_PROPOSALS_FILE", "weight_proposals.jsonl")):
         monkeypatch.setenv(_v, str(tmp_path / _n))
     monkeypatch.setenv("JOURNAL_FILE", str(tmp_path / "journal.csv"))
     monkeypatch.setenv("SHADOW_FILE", str(tmp_path / "shadow_scores.jsonl"))
@@ -55,7 +61,7 @@ import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _RUNTIME = ["*.jsonl", "*_state.json", "state*.json", "app_snapshot.json", "results.csv", "journal.csv", "decisions.csv", "rejections.log", "offsets.json",
-            "zone_seen.json", "alerts_state.json", "signals_state.json", "adaptive_weights.json", "investing_news_cache.json", "signal_manager.json"]
+            "zone_seen.json", "alerts_state.json", "signals_state.json", "adaptive_weights.json", "investing_news_cache.json", "signal_manager.json", "feed_guard.json", "perf_state.json", "btc_state.json"]
 _TRACKED = {"markets.json"}                                     # configuration shipped with the repo, not a runtime file
 
 

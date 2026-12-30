@@ -102,17 +102,17 @@ def _append(path, row):
 
 
 def _read(path):
-    rows = []
+    """Dict rows of a jsonl file. A damaged line / non-object row / unreadable file is skipped (never raises), see safe_io."""
+    import safe_io
+    return safe_io.read_jsonl(path)
+
+
+def _ctx():
     try:
-        with open(path) as f:
-            for line in f:
-                try:
-                    rows.append(json.loads(line))
-                except ValueError:
-                    continue
-    except OSError:
-        pass
-    return rows
+        import run_context
+        return run_context.stamp()
+    except Exception:                                              # noqa: BLE001
+        return "unknown"
 
 
 def record_signal(sig_id, market, side, main, modules, score, now_ts, adaptive=None):
@@ -131,7 +131,7 @@ def record_signal(sig_id, market, side, main, modules, score, now_ts, adaptive=N
             "agree": sorted(k for k, v in (modules or {}).items() if v and str(v).lower() == ("buy" if side in ("buy", "long") else "sell")),
             "against": sorted(k for k, v in (modules or {}).items() if v and str(v).lower() in ("buy", "sell")
                               and str(v).lower() != ("buy" if side in ("buy", "long") else "sell")),
-            "score": score, "adaptive_score": (adaptive or {}).get("score"), "entry": (main or {}).get("entry"), "sl": (main or {}).get("sl"),
+            "ctx": _ctx(), "score": score, "adaptive_score": (adaptive or {}).get("score"), "entry": (main or {}).get("entry"), "sl": (main or {}).get("sl"),
             "tp1": (main or {}).get("tp1"), "tp2": (main or {}).get("tp2"), "trends": {k: tr.get(k) for k in ("h4", "h1", "m15")}})
     except Exception:                                              # noqa: BLE001
         return False
@@ -157,11 +157,18 @@ def record_result(sig_ref, outcome, mfe=None, mae=None, now_ts=None):
 
 
 def closed(rows=None):
-    """Closed signals joined with their results, oldest first (the only data the learning ever sees)."""
+    """Closed signals joined with their results, oldest first (the only data the learning ever sees). Rows without an id / a numeric R are skipped."""
     rows = rows if rows is not None else _read(signals_file())
-    res = {r["id"]: r for r in rows if r.get("type") == "result"}
-    out = [dict(r, R=res[r["id"]]["R"], outcome=res[r["id"]]["outcome"], closed_ts=res[r["id"]]["ts"]) for r in rows
-           if r.get("type") == "signal" and r["id"] in res]
+    res = {}
+    for r in rows:
+        if r.get("type") == "result" and r.get("id") is not None:
+            try:
+                float(r["R"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            res[r["id"]] = r
+    out = [dict(r, R=res[r["id"]]["R"], outcome=res[r["id"]].get("outcome"), closed_ts=res[r["id"]].get("ts") or 0) for r in rows
+           if r.get("type") == "signal" and r.get("id") in res]
     return sorted(out, key=lambda r: r["closed_ts"])
 
 
@@ -252,10 +259,15 @@ def validate(rows):
 # ---- versions, audit, rollback ---------------------------------------------------------------------------------------------------------
 def _load_w():
     try:
-        with open(weights_file()) as f:
+        with open(weights_file(), encoding="utf-8", errors="replace") as f:
             d = json.load(f)
+        if not isinstance(d, dict):
+            d = {}
     except (OSError, ValueError):
         d = {}
+    if not isinstance(d.get("versions"), list):
+        d["versions"] = []
+    d["versions"] = [v for v in d["versions"] if isinstance(v, dict) and "version" in v]
     d.setdefault("versions", [])        # [{version, ts, factors, validated, why}]
     d.setdefault("active", 0)           # 0 = base weights (no factors)
     return d
@@ -288,10 +300,12 @@ def update(now_ts=None):
         d["versions"].append(v)
         out["new_version"] = v["version"]
         audit("version_created", version=v["version"], validated=ok, why=why, factors=cand)
-        if ok and mode() == "apply":
+        if ok and mode() == "apply" and os.environ.get("ADAPTIVE_AUTO_ACTIVATE") == "1":      # off by default: a version goes live only after your explicit approval
             d["active"] = v["version"]
             v["activated_ts"] = now_ts
             audit("version_activated", version=v["version"])
+        elif ok:
+            audit("version_awaiting_approval", version=v["version"], note="validated but NOT active: approve it explicitly (adaptive_proposals.py approve)")
     _save_w(d)
     return out
 

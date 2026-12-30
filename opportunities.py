@@ -143,6 +143,11 @@ def _store(mod, d):
     for it in _items(d).values():
         it["label"] = LABEL.get(it["status"], it["status"])
     d["opps_rows"] = sorted(_items(d).values(), key=lambda it: (ORDER.get(it["status"], 9), -it.get("ts", 0)))
+    try:                                                           # one history line per status change (performance report funnel), stamped with the run context
+        import opportunity_history
+        opportunity_history.observe(_items(d), time.time())
+    except Exception:                                              # noqa: BLE001
+        pass
     mod._save(d)
 
 
@@ -366,6 +371,11 @@ def audit(code, market, side=None, detail="", now=None):
         import json
         path = os.environ.get("OPP_AUDIT_FILE") or "opportunity_audit.jsonl"
         row = {"ts": int(now or time.time()), "market": _canon(market), "side": side, "code": code, "category": category(code), "detail": str(detail)[:420]}
+        try:
+            import run_context
+            row["ctx"] = run_context.stamp()
+        except Exception:                                          # noqa: BLE001
+            pass
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:                                              # noqa: BLE001

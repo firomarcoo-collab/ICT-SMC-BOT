@@ -161,20 +161,47 @@ if os.environ.get("TWELVEDATA_API_KEY", "").strip():   # a free Twelve Data key 
 
 def fetch_json(url):
     """One GET. A dropped connection (reset by peer, timeout, DNS blip) is retried twice with a short pause (FETCH_RETRIES, default 2); an HTTP error
-    (404, 429, 5xx) is NOT retried here: the caller's host / stand-in fallback handles it and a blocked host is never hammered."""
+    (404, 429, 5xx) is NOT retried here: the caller's host / stand-in fallback handles it and a blocked host is never hammered.
+    feed_guard watches every request (breaker / backoff / rate); in the default observe mode it only records, in enforce mode an OPEN breaker skips the host."""
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         tries = max(0, int(os.environ.get("FETCH_RETRIES", "2")))
     except ValueError:
         tries = 2
+    try:
+        import feed_guard
+        _src = feed_guard.source_of(url)
+        if feed_guard.mode() == "enforce" and not feed_guard.allow(_src):
+            raise ConnectionError(f"feed_guard: {_src} circuit open / backing off")
+        feed_guard.allow(_src)                                     # observe: counts what enforce would have blocked
+    except ConnectionError:
+        raise
+    except Exception:                                              # noqa: BLE001  (the guard can never break fetching)
+        feed_guard = None
+    def _rec(ok, err="", ra=None):
+        try:
+            if feed_guard:
+                feed_guard.record(_src, ok, err, ra)
+        except Exception:                                          # noqa: BLE001
+            pass
     for attempt in range(tries + 1):
         try:
             with urllib.request.urlopen(req, timeout=20) as resp:
-                return json.loads(resp.read().decode())
-        except urllib.error.HTTPError:
+                raw = resp.read()
+                data = json.loads(raw.decode())
+            try:
+                import perf_gate
+                perf_gate.add_bytes(len(raw))
+            except Exception:                                      # noqa: BLE001
+                pass
+            _rec(True)
+            return data
+        except urllib.error.HTTPError as e:
+            _rec(False, f"HTTP {e.code}", feed_guard.retry_after_of(e) if feed_guard else None)
             raise
-        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
             if attempt >= tries:
+                _rec(False, type(e).__name__)
                 raise
             time.sleep(0.7 * (attempt + 1))
 
@@ -270,6 +297,9 @@ def _cache_fresh(tf, fetched_at, now):
     """True when a cached download can still be used. M5 / M15 / M1: younger than CACHE_TTL. H1 / H4 / D1: it was fetched in the SAME candle period as now
     (and at least CLOSE_CACHE_SETTLE seconds into it), so the free feed is asked once per closed candle. CANDLE_CLOSE_CACHE=0 restores the plain TTL."""
     if now - fetched_at < CACHE_TTL:
+        _tfs = TF_SECONDS.get(tf)
+        if _tfs and os.environ.get("CACHE_BOUNDARY_INVALIDATE", "1") != "0" and int(fetched_at // _tfs) != int(now // _tfs):
+            return False          # a candle closed since this download: it cannot contain it, so a scan right after the close must re-download
         return True
     sec = CLOSE_CACHE_SEC.get(tf)
     if not sec or os.environ.get("CANDLE_CLOSE_CACHE", "1") == "0":
@@ -286,6 +316,13 @@ def get_candles(inst, tf="5m"):
         LAST_FETCH[key] = {"ts": hit[0], "cached": True}
         return list(hit[1])
     candles = _fetch_candles(inst, tf)
+    try:                                                           # feed_guard (observe only): duplicates / gaps / OHLC errors logged for every market and timeframe
+        import feed_guard
+        feed_guard.observe_candles(f"{inst['source']}:{inst['id']}", tf, candles, int(time.time()), inst["source"] == "binance")
+        if candles:
+            feed_guard.observe_price(f"{inst['source']}:{inst['id']}", inst["source"], candles[-1]["close"])
+    except Exception:                                              # noqa: BLE001
+        pass
     _CACHE[key] = (time.time(), candles)
     LAST_FETCH[key] = {"ts": _CACHE[key][0], "cached": False}
     return list(candles)
@@ -1026,9 +1063,11 @@ def selective_scan(name, now_ts, scfg, store, offsets=None, spreads=None, specs=
         if quality.blocked:
             rejections.log(market, None, "BLOCKED", [f"data quality {tf}: {quality.reason}"], now_ts)
             return f"{name}: SELECTIVE WAIT (data quality {tf}: {quality.reason})", None, False
-    if news_status and news_status[0] in ("unavailable", "stale") and os.environ.get("NEWS_STRICT") == "1":
-        rejections.log(market, None, "BLOCKED", [news_status[1]], now_ts)
-        return f"{name}: SELECTIVE WAIT ({news_status[1]})", None, False        # NEWS_STRICT=1: no calendar, no signal
+    import news_policy
+    _np = news_policy.assess(name, news_status)
+    if _np["block"]:                                                         # strict market (forex / gold / indices) with a missing or stale calendar: no signal
+        rejections.log(market, None, "BLOCKED", [f"{news_policy.CODE}: {_np['reason']}"], now_ts)
+        return f"{name}: SELECTIVE WAIT ({_np['reason']})", None, False
     if news_block and extras.near_news(news or [], name, now_ts):
         near = extras.near_news(news, name, now_ts)[0]
         rejections.log(market, None, "BLOCKED", [f"high-impact news: {near['currency']} {near['title']}"], now_ts)
@@ -1293,6 +1332,9 @@ def notify(text, entry=False, side=None, alert=False, decision_id=None, tg_text=
             _line = data_integrity.label(DATA_HEALTH[_mk])
             if _line:
                 text = text.rstrip() + "\n" + _line
+            import btc_monitor
+            if btc_monitor.is_btc(_mk) and btc_monitor.source_line() not in text:      # BTC price comes from Binance BTCUSDT, never the broker's BTCUSD
+                text = text.rstrip() + "\n" + btc_monitor.source_line()
             if entry and not DATA_HEALTH[_mk].get("ok") and DATA_HEALTH[_mk].get("status") != "closed":
                 entry, decision_id = False, None
     except Exception:                                                 # noqa: BLE001
@@ -1675,6 +1717,14 @@ def run():
     use_news = os.environ.get("NEWS", "1") != "0"
     news_fetched = 0
     seen = set()
+    try:                                                                 # restart-safe monitoring state (feed guard, analysis gate, BTC monitor)
+        import feed_guard, perf_gate, btc_monitor
+        feed_guard.load()
+        _pg, _bm = perf_gate.load(), btc_monitor.load()
+        if _pg or _bm:
+            print(f"monitoring state restored (perf gate: {_pg}, BTC monitor: {_bm})", flush=True)
+    except Exception as e:                                               # noqa: BLE001
+        log.info("monitoring state not restored: %s", e)
     print(f"ICT SMC alerts started for: {', '.join(names)} on {', '.join(tfs)}", flush=True)
     print(describe_config(scfg, engine), flush=True)
     if not structure.tz_ok():
@@ -1784,6 +1834,11 @@ def run():
         if _gn:
             print(f"[{stamp} daily guard] limit reached", flush=True)
             notify(_gn, alert=True)
+        try:
+            import perf_gate
+            perf_gate.maybe_log_metrics(now_ts)
+        except Exception:                                            # noqa: BLE001
+            pass
         _fast = set()
         if use_selective:
             try:                                                     # adaptive cadence: 300 s idle, 60 s for WATCH / ARMED / near-trigger markets (capped)
@@ -1791,12 +1846,41 @@ def run():
                 _fast = opportunities.fast_markets(names, now_ts)
             except Exception as e:                                   # noqa: BLE001
                 log.info("adaptive cadence skipped: %s", e)
+        try:                                                         # BTC intensive monitor: probe each new closed M5 candle (24/7), log events, extend the fast cadence
+            import btc_monitor
+            import opportunities
+            _btc = next((n for n in names if btc_monitor.is_btc(n) and n in INSTRUMENTS), None)
+            if use_selective and _btc and btc_monitor.probe_due(now_ts):
+                try:
+                    _b5 = selective.closed_only(get_candles(INSTRUMENTS[_btc], "5m"), 300, now_ts)
+                    _b15 = selective.closed_only(get_candles(INSTRUMENTS[_btc], "15m"), 900, now_ts)
+                    btc_monitor.observe(now_ts, _b5, _b15, ok=bool(_b5))
+                except Exception as e_:                              # noqa: BLE001
+                    btc_monitor.observe(now_ts, [], [], ok=False, error=e_)
+            if _btc and btc_monitor.is_intensive(now_ts) and len(_fast) < opportunities._fast_cfg()[0]:
+                _fast = set(_fast) | {markets.canonical(_btc)}
+        except Exception as e:                                       # noqa: BLE001
+            log.info("btc monitor skipped: %s", e)
         if use_selective and (now_ts % 300 < 180 or _fast):  # first 3 minutes of each M5 candle, plus every minute for the fast markets
             for name in names:
                 import opportunities
                 _due, bucket = opportunities.scan_due(name, now_ts, markets.canonical(name) in _fast)
                 if not _due or last_bucket.get(("sel", name)) == bucket:
                     continue
+                _gate_t0 = time.process_time()
+                try:                                                 # analysis gate: new closed candle / event / periodic full scan (observe by default)
+                    import perf_gate, btc_monitor
+                    _ev = set()
+                    if btc_monitor.is_btc(name):
+                        _ev |= set(btc_monitor.pending_events())
+                    if opts.get("news") and opts.get("news_block") and extras.near_news(opts["news"], name, now_ts):
+                        _ev.add("NEWS_WINDOW")
+                    _run, _why = perf_gate.decide(markets.canonical(name), now_ts, _ev, str(selective.confirm_tf_for(markets.canonical(name), scfg)))
+                    perf_gate.account(markets.canonical(name), now_ts, _run, _why)
+                    if not _run and perf_gate.mode() == "enforce":
+                        continue
+                except Exception as e:                               # noqa: BLE001
+                    log.info("perf gate skipped: %s", e)
                 try:
                     status, alert, lagging = selective_scan(
                         name, now_ts, scfg, store, offsets, spreads, opts["markets"], alert_lang,
@@ -1804,6 +1888,13 @@ def run():
                         opts["contracts"], opts.get("news_status"))
                     if not lagging:
                         last_bucket[("sel", name)] = bucket
+                        try:
+                            import perf_gate, btc_monitor
+                            perf_gate.done(markets.canonical(name), now_ts, time.process_time() - _gate_t0)
+                            if btc_monitor.is_btc(name):
+                                btc_monitor.consume()
+                        except Exception:                            # noqa: BLE001
+                            pass
                     print(f"[{stamp} sel] {status}", flush=True)
                     if not alert and not lagging:
                         key = reason_key(status)
@@ -1825,6 +1916,11 @@ def run():
                         except Exception as e:                       # noqa: BLE001
                             log.warning("unified cancel check failed for %s: %s", name, e)
                         unified_engine.FEED_LAG[mkt] = feed_lag_sec(name)
+                        try:                                         # calendar missing / stale on a strict market: no CONFIRMED listed (BTC has its own policy)
+                            import news_policy
+                            news_policy.set_for(mkt, name, opts.get("news_status"))
+                        except Exception:                            # noqa: BLE001
+                            pass
                         try:                                         # a high-impact event inside the news window keeps a CONFIRMED out of the open list (audit: NEWS_BLOCK)
                             _nn = extras.near_news(opts["news"], name, now_ts) if opts.get("news") and opts.get("news_block") else []
                             unified_engine.NEWS_NOW[mkt] = "; ".join(f"{e['currency']} {e['title']}" for e in _nn)

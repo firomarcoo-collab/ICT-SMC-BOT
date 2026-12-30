@@ -1061,6 +1061,23 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
         return res
     tp = entry + cfg.rr * risk if side == "buy" else entry - cfg.rr * risk
     tp1 = entry + 0.5 * cfg.rr * risk if side == "buy" else entry - 0.5 * cfg.rr * risk
+    tplan = None
+    try:                                                             # Phase E: Spread-to-ATR, nearest opposing liquidity, liquidity-aware TP (TARGET_ENGINE; observe by default)
+        import target_engine
+        if target_engine.mode() != "off":
+            tplan = target_engine.plan(market, side, entry, sl, tp, atr15, spread, h1, c15, True)
+            if target_engine.mode() == "enforce":
+                if tplan["spread"]["status"] == "WIDE":
+                    res["reasons"].append(f"spread is {tplan['spread']['ratio']:.0%} of the M15 ATR, max {tplan['spread']['limit']:.0%}: SPREAD_TO_ATR_WIDE")
+                    checks["cost"] = False
+                    return res
+                if tplan["blocked"]:
+                    res["reasons"].append(next((n for n in tplan["notes"] if n.startswith("LIQUIDITY_IN_PATH")), "LIQUIDITY_IN_PATH"))
+                    return res
+                if tplan["tp_dynamic"] is not None:                  # only a farther target: the R:R can only go up, the stop is untouched
+                    tp = tplan["tp_dynamic"]
+    except Exception:                                                # noqa: BLE001  (a failed plan never blocks or changes a valid setup)
+        tplan = None
     if late_age:
         bad = late_confirmation_problem(side, float(last["close"]), entry, sl, tp1, risk)
         if bad:
@@ -1190,8 +1207,23 @@ def evaluate(market, data, now_ts, cfg=None, spread=None, commission_price=None,
     uses = [_zone_id(z) for z in fo_hit]
     if mode == "reversal" and rev["event_id"]:
         uses.append(rev["event_id"])
+    mtf = None
+    try:                                                             # Phase F: one multi-timeframe conflict verdict (MTF_CONFLICT; observe by default)
+        import mtf_conflict
+        if mtf_conflict.mode() != "off":
+            _e4, _e1 = st.structure_events(h4, cfg.htf_k), st.structure_events(h1, cfg.htf_k)
+            mtf = mtf_conflict.assess(side, {"h4": st.current_trend(_e4) or "unknown", "h1": st.current_trend(_e1) or "unknown",
+                                             "m15": st.current_trend(st.structure_events(c15, 2)) or "unknown"},
+                                      {"h4": _e4[-1] if _e4 else None, "h1": _e1[-1] if _e1 else None}, atr15, mode)
+    except Exception:                                                # noqa: BLE001
+        mtf = None
+    if tplan is not None:
+        try:
+            target_engine.log_plan(market, side, tplan, now_ts, key=(market, side, round(entry, 6), int(last["time"].timestamp())))
+        except Exception:                                            # noqa: BLE001
+            pass
     res["action"] = side.upper()
-    res["setup"] = {"side": side, "entry": entry, "sl": sl, "tp": tp, "mode": mode,
+    res["setup"] = {"side": side, "entry": entry, "sl": sl, "tp": tp, "mode": mode, "target_plan": tplan, "mtf": mtf,
                     "bar_time": int(last["time"].timestamp()), "cost": cost,
                     "confirm_tf": tf_label, "confirm_bar_time": int(primary["time"].timestamp()) if hasattr(primary.get("time"), "timestamp") else None,
                     "cost_note": note, "strong_confirmation": strong, "uses": uses,

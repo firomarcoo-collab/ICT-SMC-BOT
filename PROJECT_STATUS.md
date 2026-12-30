@@ -399,3 +399,13 @@ Goal: fewer, better UNIFIED CONFIRMED. **`ADDONS_MODE=off` is the default: nothi
 - Scan loop (`ict_alerts.availability_cycle`): closed markets are not scanned and give no analysis alert; open ones are ordered by their latest opportunity score (no forced signal). One message per state change (`market_status.json`, restart-safe). The MARKET STATUS block is in the app snapshot and the app's status card.
 - FSM: new `MARKET_CLOSED` (calendar) and `MARKET_SUSPENDED` (stale / no data, CONFIRMED entries only), both separate from INVALIDATED; a confirmed entry loses its validity (`expires`) and the reason is logged. A reopened market starts a NEW row.
 - Tests: `test_market_availability.py` (29). Not verified: broker-specific days (Christmas Eve / New Year's Eve early closes are an estimate: 13:00 New York), the effect on the phone, the Kotlin status card (compiled only by GitHub Actions).
+
+## Trial branch `feature/btc-intensive-monitoring` (phases A-H + pre-trial hardening) - NOT committed / NOT pushed / NOT merged - alerts only
+- Base `3ebb8c7`; `main` and `kenan-v2` untouched. Alerts Only: no `order_send` / `OrderSend` in any Python file; SMC Prime veto, mandatory conditions, weights and thresholds unchanged.
+- Defaults, all enforce modes CLOSED: `FEED_GUARD_MODE=observe`, `PERF_GATE=observe`, `TARGET_ENGINE=observe`, `MTF_CONFLICT=observe`, `ADAPTIVE_MODE=observe` (proposals only, no auto-activation), `ADDONS_MODE=off`, `BTC_INTENSIVE=on` (cadence + log only, no signals).
+- News protection is LIVE: `NEWS_STRICT=auto` (strict for forex / gold / US indices / DAX, BTC `warn`). A calendar that cannot be fetched blocks CONFIRMED on strict markets (`NEWS_DATA_UNRELIABLE`).
+- BTCUSDT (Binance) is not MT5 BTCUSD: no automatic conversion (manual `offsets.json` only).
+- Hardening done: TP_DYNAMIC below `MIN_NET_RR` rejected (original TP kept); `candle_quality` de-duplicated + safe feed log rotation (rename, no deletion); damaged-log tolerant readers (`safe_io.py`). Tests: `test_hardening.py`.
+- LEGACY WARNING: `ICT_SMC_AutoTrader.mq5` is an old MT5 Expert Advisor that places Limit orders (`CTrade.BuyLimit/SellLimit`). It is unmodified, NOT part of the Python / APK run, and must not be run on a live account.
+- Not verified: behaviour on real feeds / the phone (7-day Termux trial pending), Kotlin side (compiled only by GitHub Actions). Estimated R is approximate; no improvement is proven.
+
