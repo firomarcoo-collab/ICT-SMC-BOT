@@ -116,11 +116,11 @@ INVESTING_TIMEOUT = 8                     # hard limit in seconds: a blocked or 
 _INV_CUR = {"USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD", "CNY"}
 
 
-def parse_investing(html, tz_offset_h=0.0):
+def parse_investing(html, tz_offset_h=0.0, tz_zone=None):
     """High-impact (3 bulls) rows of the Investing.com calendar page -> [{'ts','title','currency'}]. The row layout
     (tr.js-event-item with data-event-datetime, td.sentiment data-img_key=bull3, td.flagCur) is NOT verified against the live page from the build
     sandbox, so anything that does not match is skipped and an empty list is a normal result (the caller then falls back). tz_offset_h = the
-    page's clock minus UTC (env INVESTING_TZ_OFFSET_H)."""
+    page's clock minus UTC (env INVESTING_TZ_OFFSET_H). tz_zone ('NY' | 'BERLIN' | 'UTC', env INVESTING_TZ_ZONE) wins over the offset and follows daylight saving."""
     import re
     out = []
     for row in re.findall(r"<tr[^>]*js-event-item[^>]*>.*?</tr>", html or "", flags=re.S):
@@ -129,7 +129,12 @@ def parse_investing(html, tz_offset_h=0.0):
             if not m or "bull3" not in row:
                 continue
             y, mo, d, h, mi, se = map(int, m.groups())
-            ts = int(datetime(y, mo, d, h, mi, se, tzinfo=timezone.utc).timestamp() - tz_offset_h * 3600)
+            if tz_zone:                                            # DST-aware page clock (NY / BERLIN / UTC) instead of one fixed offset all year
+                import market_availability
+                ts = int(datetime(y, mo, d, h, mi, se, tzinfo=timezone.utc).timestamp()) if tz_zone == "UTC" else \
+                    market_availability.to_utc_ts(datetime(y, mo, d, h, mi, se), tz_zone)
+            else:
+                ts = int(datetime(y, mo, d, h, mi, se, tzinfo=timezone.utc).timestamp() - tz_offset_h * 3600)
             cur = next((c for c in re.findall(r"\b([A-Z]{3})\b", re.sub(r"<[^>]+>", " ", row)) if c in _INV_CUR), "")
             t = re.search(r'class="[^"]*event[^"]*"[^>]*>\s*<a[^>]*>(.*?)</a>', row, flags=re.S)
             title = re.sub(r"<[^>]+>|\s+", " ", t.group(1)).strip() if t else "High-impact event"
@@ -155,6 +160,12 @@ def diagnose_investing(html, tz_offset_h=0.0):
             "sample": [dict(e, utc=datetime.fromtimestamp(e["ts"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M")) for e in ev[:3]]}
 
 
+def investing_zone():
+    """DST-aware timezone of the Investing.com page clock from env INVESTING_TZ_ZONE (NY | BERLIN | UTC), else None (the fixed INVESTING_TZ_OFFSET_H is used)."""
+    z = str(os.environ.get("INVESTING_TZ_ZONE") or "").strip().upper()
+    return z if z in ("NY", "BERLIN", "UTC") else None
+
+
 def fetch_investing(now_ts=None, cache_path=None, max_age=3600):
     """Investing.com events with a cache file and a hard timeout. A fresh cache (< max_age) is used without a request; a failed request returns the stale
     cache, and no cache returns []. Never raises."""
@@ -173,7 +184,7 @@ def fetch_investing(now_ts=None, cache_path=None, max_age=3600):
         with urllib.request.urlopen(req, timeout=INVESTING_TIMEOUT) as resp:
             html = resp.read(2_000_000).decode("utf-8", "replace")
         tz = float(os.environ.get("INVESTING_TZ_OFFSET_H") or 0)
-        ev = parse_investing(html, tz)
+        ev = parse_investing(html, tz, investing_zone())
         if not ev and diagnose_investing(html, tz)["layout_changed"]:
             INVESTING_STATE["error"] = "layout changed: the page has events but none could be parsed (run: python extras.py investing-diag page.html)"
         elif ev:

@@ -49,3 +49,17 @@ candles_export/
 candles_cache/
 runtime_backup_*/
 xauusd_trial.jsonl
+feed_guard.json
+feed_guard.json.tmp
+feed_guard.jsonl
+perf_state.json
+perf_state.json.tmp
+perf_metrics.jsonl
+btc_state.json
+btc_state.json.tmp
+btc_log.jsonl
+target_plan.jsonl
+run_context.jsonl
+opportunity_history.jsonl
+manual_trades.jsonl
+weight_proposals.jsonl

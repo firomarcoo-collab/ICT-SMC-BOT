@@ -95,6 +95,7 @@ def test_observe_mode_never_changes_the_live_score(monkeypatch):
 
 def test_apply_mode_uses_only_validated_active_versions_and_cannot_cross_mandatory_rules(monkeypatch):
     monkeypatch.setenv("ADAPTIVE_MODE", "apply")
+    monkeypatch.setenv("ADAPTIVE_AUTO_ACTIVATE", "1")      # these tests cover the activation path itself: activation is no longer automatic by default
     for i in range(80):
         sig(i); res(i, "win" if i % 4 else "loss", t=5000 + i)
     out = ale.update()
@@ -118,6 +119,7 @@ def test_unvalidated_version_is_never_active_in_apply_mode(monkeypatch):
 
 def test_rollback_to_the_last_validated_version_when_results_get_worse(monkeypatch):
     monkeypatch.setenv("ADAPTIVE_MODE", "apply")
+    monkeypatch.setenv("ADAPTIVE_AUTO_ACTIVATE", "1")      # these tests cover the activation path itself: activation is no longer automatic by default
     for i in range(80):
         sig(i); res(i, "win" if i % 4 else "loss", t=5000 + i)
     ale.update()

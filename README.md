@@ -3,6 +3,7 @@
 الملفات:
 
 - `ICT_SMC_AutoTrader.mq5`: البوت الأصلي لمنصة MetaTrader 5 (يعمل على ويندوز فقط).
+  **تحذير:** هذا الملف خبير (EA) قديم **يحتوي أوامر تداول آلي** (`CTrade.BuyLimit/SellLimit`). هو **ليس جزءاً** من تشغيل Python ولا من تطبيق APK، وهو غير معدَّل. لا تشغّله على حساب حقيقي. سياسة المشروع الحالية: **تنبيهات فقط (Alerts Only)** ولا تنفيذ آلي.
 - `ict_alerts.py`: **وضع التنبيهات المجاني** على أندرويد (Termux). يراقب البتكوين والذهب وناسداك وداوجونز ويرسل لك الإشارة، وتضع الأمر يدوياً في MT5.
 - `ict_smc_bot.py`: منطق الإشارات، ومعه نسخة تنفيذ آلي تعمل عبر MetaApi (خدمة **مدفوعة**).
 - `classic.py`: التأكيدات الكلاسيكية (اتجاه EMA، فيبوناتشي، مستويات القمم والقيعان، شموع الابتلاع والانعكاس) وإشارة كلاسيكية مستقلة.
@@ -412,7 +413,7 @@ duplicate protection. Any explicit setting (`MIN_DISPLACEMENT=`, `READY_SCORE=` 
 - Alert score gate is now **80** (`MIN_NOTIFY_SCORE`; scalp keeps 85). Scores below show as WATCH on the screen.
 - A closed **M15 candle must confirm** every signal (`M15_CONFIRM=0` off; `SIGNAL_LEVEL=active` turns it off).
 - News data status: alerts say `NEWS DATA MISSING` / `STALE` instead of "clear" when the calendar is unknown (retry every 10 min after a
-  failure). `NEWS_STRICT=1` blocks all signals while the calendar is missing or stale.
+  failure). `NEWS_STRICT` is now per market (default `auto`, see "Trial branch: monitoring, news protection and observe modes" at the end): the old meaning (`1`) is the legacy strict-for-all mode.
 - Zones already explained are remembered in `zone_seen.json` (24 h) so a restart does not repeat them.
 - `ict_smc_bot.py` (legacy MetaApi bot) never sends orders; its docstring now says so.
 
@@ -910,3 +911,32 @@ A closed candle inside an IFVG without a prior liquidity sweep (or with H1 + M15
 
 ### Smart Market Availability
 Closed / holiday markets are skipped automatically (calendar per market class, daylight saving handled, holidays computed for any year) and can never reach UNIFIED CONFIRMED; BTCUSD keeps being analysed while the traditional markets are shut if its data is fresh. Broker-specific closures: `market_calendar.json`; check the rules with `python market_availability.py --verify`. `MARKET_HOURS_GATE=0` switches it off. Alerts only.
+
+## Trial branch: monitoring, news protection and observe modes (`feature/btc-intensive-monitoring`, NOT merged, NOT pushed)
+**Alerts Only.** No module here sends or places an order; there is no `order_send` / `OrderSend` in any Python file. SMC Prime stays an absolute veto and the mandatory confirmation conditions, the strategy weights (smc 35 / pulse 30 / scalper 35) and the thresholds are unchanged. Every new layer can only observe, log or *block* a signal, never create or confirm one.
+
+**Defaults (actual state)** - every enforce mode is closed:
+| Setting | Default | Meaning |
+|---|---|---|
+| `FEED_GUARD_MODE` | `observe` | per-source circuit breaker / backoff / price comparison are measured and logged, nothing is blocked |
+| `PERF_GATE` | `observe` | the new-closed-candle gate is measured only; every scan still runs |
+| `TARGET_ENGINE` | `observe` | nearest-liquidity target and Spread-to-ATR are shown / logged only |
+| `MTF_CONFLICT` | `observe` | multi-timeframe conflict is shown / logged only |
+| `ADAPTIVE_MODE` | `observe` | weight changes are only PROPOSED (`adaptive_proposals.py`); a version activates only after explicit approval (`ADAPTIVE_AUTO_ACTIVATE=1` is off by default) |
+| `ADDONS_MODE` | `off` | optional evidence engines are off |
+| `BTC_INTENSIVE` | `on` | faster scan cadence and a separate `btc_log.jsonl` for BTCUSDT only; `observe` = log only, `off` = inert. It never creates a signal |
+| `CACHE_BOUNDARY_INVALIDATE` | `1` | a cached candle series is refreshed when a new candle boundary passes |
+Closed set values never turn on by themselves: `enforce` must be set by you and the trial plan keeps everything on `observe`.
+
+**News protection (live by default).** `NEWS_STRICT=auto`: forex, gold, US indices and DAX are blocked from CONFIRMED (`NEWS_DATA_UNRELIABLE`) while the calendar is missing or stale (the market is still monitored). BTC uses policy `warn` (`NEWS_POLICY_BTCUSD=warn|strict|off`): a down forex calendar never stops BTC by itself. `NEWS_STRICT=1` = legacy strict for every market, `0` = never block on calendar reliability. `INVESTING_TZ_ZONE=NY|BERLIN|UTC` makes the Investing.com clock follow daylight saving (otherwise the fixed `INVESTING_TZ_OFFSET_H` is used). If the calendar cannot be fetched on the phone the strict markets are blocked: that is intentional.
+
+**BTCUSDT is not BTCUSD.** The bot analyses BTCUSDT from Binance (a USDT perpetual / spot price). You trade BTCUSD in MT5. The two prices differ (basis, broker spread, feed) and there is **no automatic conversion**; only a manual `offsets.json` exists. Every BTC alert carries a source line saying the levels come from Binance BTCUSDT: compare them with your MT5 chart before placing anything. PAXGUSDT is not XAUUSD either.
+
+**New modules and logs** (all runtime files are git-ignored): `news_policy.py`, `feed_guard.py` (`feed_guard.json` state, `feed_guard_log.jsonl`), `perf_gate.py` (`perf_state.json`, `perf_metrics.jsonl`), `btc_monitor.py` (`btc_state.json`, `btc_log.jsonl`), `target_engine.py` (`target_plan_log.jsonl`), `mtf_conflict.py`, `run_context.py` (`run_context.jsonl`), `opportunity_history.py`, `performance_report.py` (`python performance_report.py`), `adaptive_proposals.py` (`python adaptive_proposals.py`), `safe_io.py`.
+
+**Pre-trial hardening (this change)**
+- `target_engine.py`: a liquidity target whose R after the buffer is below `MIN_NET_RR` (default 2.0) is rejected (`TP_DYNAMIC_REJECTED`, field `tp_dynamic_rejected`); the original TP is kept and the alert says so. `TP_BELOW_FLOOR` is an informational note when the original TP is itself under the floor; it is never altered here.
+- `feed_guard.py`: `candle_quality` lines are de-duplicated per market / timeframe / problem for `FEED_QUALITY_DEDUPE_S` (default 1800 s) with a `suppressed_since_last` counter. The events log rotates at `FEED_LOG_MAX_BYTES` (default 5,000,000) by RENAMING to `<log>.<unix time>`: nothing is deleted and the circuit-breaker state file is untouched.
+- Report/log readers (`safe_io.py`, `performance_report`, `run_context`, `opportunity_history`, `adaptive_learning_engine`, `adaptive_proposals`) skip damaged or incomplete rows. A damaged log can only make a report show "DATA PROBLEMS"; it cannot stop the bot or change a decision.
+
+**Not proven.** No real-data backtest was possible in the build environment; none of these layers is shown to improve results. R in the reports is approximate (win = R:R to TP2, loss = -1R, before costs).

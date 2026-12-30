@@ -792,6 +792,17 @@ def _counter_line(res):
             f"عكس H1 - مخاطرة مخفّفة (نصف المخاطرة المعتادة)")
 
 
+def _target_mtf_lines(m):
+    """Phase E / F information lines (liquidity targets, multi-timeframe verdict). '' when there is nothing to show. Information only."""
+    try:
+        import mtf_conflict
+        import target_engine
+        s = m.get("setup") or {}
+        return "\n".join(x for x in (target_engine.info_line(s.get("target_plan")), mtf_conflict.info_line(s.get("mtf"))) if x)
+    except Exception:                                              # noqa: BLE001
+        return ""
+
+
 def format_alert(res, digits=2, now_ts=None):
     m, votes = res["main"], res["votes"]
     zs = [m["entry"]] + [v["entry"] for v in votes.values()]
@@ -829,6 +840,7 @@ def format_alert(res, digits=2, now_ts=None):
         _concept_line(res["market"], side, now_ts),
         _ideas_line(res["market"], side, now_ts),
         _agreement_line(res, now_ts),
+        _target_mtf_lines(m),
         f"Risk/Reward to TP2: 1:{rr:.1f} | Risk per trade: {os.environ.get('RISK_PERCENT') or '0.5'}% of the account",
         f"Signal time: {_utc(now_ts)}",
         _confirm_tf_line(res),
@@ -1241,6 +1253,20 @@ def _final_gate(res, market, now_ts, fresh):
             return "FEED_LATE", "data stale / implausible: " + FEED_BAD[_canon(market)]
         if not fresh:
             return "FEED_LATE", "the data feed is late"
+        try:
+            import news_policy
+            _nu = news_policy.UNRELIABLE.get(_canon(market))
+        except Exception:                                          # noqa: BLE001
+            _nu = None
+        if _nu:                                                    # no calendar = no proof of "no news": monitoring continues, CONFIRMED is not listed
+            return "NEWS_DATA_UNRELIABLE", _nu
+        try:                                                       # Phase F: a real multi-timeframe conflict cannot be outvoted by points (MTF_CONFLICT=enforce)
+            import mtf_conflict
+            _mb = mtf_conflict.block_reason((m.get("setup") or {}).get("mtf"))
+        except Exception:                                          # noqa: BLE001
+            _mb = None
+        if _mb:
+            return _mb
         if entry is None or sl is None or tp2 is None:
             return "INVALIDATION_MISMATCH", "entry / stop / target missing"
         ee = m.get("early_exit")
