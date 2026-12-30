@@ -949,3 +949,5 @@ Closed set values never turn on by themselves: `enforce` must be set by you and 
 - VWAP: one function computes the value (`indicators.vwap_bands`), but there are **two different session anchors**: `indicators.session_start` (per-market anchor; used by the main chain's VWAP line and the add-on VWAP view) and `indicators_quant.session_start` (latest of London 08:00 / New York open; used by the quant score matrix and its +-2 sigma veto). They are the same only for BTCUSD. Making them one is a behaviour change and needs your decision.
 - `test_indicator_consistency.py` pins all of this so any future change is deliberate.
 
+
+**Measuring the VWAP anchor difference (`vwap_anchor_compare.py`, measurement only):** `python vwap_anchor_compare.py XAUUSD XAUUSD_M15.csv` (CSV from `export_candles.py` / `fetch_*_history.py` / an MT5 export) reports, on closed candles with no look-ahead, how often the two anchors put the price on different sides of VWAP and how often the +-2 sigma veto disagrees. It writes nothing and changes no decision. Run it on your phone with real candles before deciding whether to unify the anchors.
