@@ -940,3 +940,12 @@ Closed set values never turn on by themselves: `enforce` must be set by you and 
 - Report/log readers (`safe_io.py`, `performance_report`, `run_context`, `opportunity_history`, `adaptive_learning_engine`, `adaptive_proposals`) skip damaged or incomplete rows. A damaged log can only make a report show "DATA PROBLEMS"; it cannot stop the bot or change a decision.
 
 **Not proven.** No real-data backtest was possible in the build environment; none of these layers is shown to improve results. R in the reports is approximate (win = R:R to TP2, loss = -1R, before costs).
+
+## Phase 1 clean-up (branch `feature/confirm-cleanup`): thresholds and duplicated indicators - no behaviour change
+**Current thresholds (this supersedes older lines above that say 80 or 85):** the unified CONFIRMED minimum is **75** (`unified_engine.MIN_SCORE`, same value as `protocol_grading.CONFIRM_MIN`; `UNIFIED_MIN` overrides). SETUP (watch only) is 70 to below 75. A BUY/SELL against the H1 trend needs 85 (90 if H4 is against it too). The R:R floor is `MIN_NET_RR` (2.0). Separate gates that really are 80: the analysis engine `ANALYSIS_MIN`. `shadow_score.MIN_SCORE` (85) only measures, it never decides. Earlier README lines with 80 / 85 are history.
+
+**Duplicated indicators (measured, not merged, because merging would change decisions):**
+- RSI: three implementations (`indicators.rsi`, `indicators_quant.rsi`, `trend_strategies.rsi_series`) give the same value; ATR: `indicators.atr_simple`, `volatility_engine.atr_series` and `trend_strategies.atr` are identical, while Wilder `indicators_quant.atr14`, `structure.atr_at` and `displacement_engine.atr_at` are three DIFFERENT smoothings.
+- VWAP: one function computes the value (`indicators.vwap_bands`), but there are **two different session anchors**: `indicators.session_start` (per-market anchor; used by the main chain's VWAP line and the add-on VWAP view) and `indicators_quant.session_start` (latest of London 08:00 / New York open; used by the quant score matrix and its +-2 sigma veto). They are the same only for BTCUSD. Making them one is a behaviour change and needs your decision.
+- `test_indicator_consistency.py` pins all of this so any future change is deliberate.
+

@@ -5,11 +5,11 @@ The ONLY place that issues CONFIRMED BUY / CONFIRMED SELL. Three modules form a 
   Level 3  Order Flow Pulse (30)      Momentum Confirmation (built from candle volume/range, NOT real order flow)
 Decision order: any disagreement in direction = NO TRADE (whatever the score); the mandatory conditions (liquidity sweep, CHoCH/MSS,
 displacement, FVG/OB, retest, closed M15 confirmation) can never be bought back with points; then Level 1, 2, 3 must each confirm;
-only then the score (min 80) is computed. Only closed candles and fresh votes count; a confirmed signal is valid for a limited time and is
+only then the score (min 75, MIN_SCORE; UNIFIED_MIN overrides) is computed. Only closed candles and fresh votes count; a confirmed signal is valid for a limited time and is
 cancelled when its invalidation level closes against it or a module turns against it. Each module may answer WAIT.
 The main SELECTIVE signal is mandatory: it carries the full chain (H4/H1 context, sweep, CHoCH/MSS, displacement, FVG/OB retest, closed M15
 confirmation, R:R >= 1:2, spread/news/session filters) and the levels (structural stop). Without it the answer is WAIT.
-A module that points the other way is a veto (NO TRADE) whatever the score. The score (min 80) = each module's weight x (checks passed / 3);
+A module that points the other way is a veto (NO TRADE) whatever the score. The score (min 75) = each module's weight x (checks passed / 3);
 it counts conditions, it is not a win probability. One confirmation per main signal id, kept across restarts (UNIFIED_FILE)."""
 from __future__ import annotations
 

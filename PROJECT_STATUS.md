@@ -409,3 +409,8 @@ Goal: fewer, better UNIFIED CONFIRMED. **`ADDONS_MODE=off` is the default: nothi
 - LEGACY WARNING: `ICT_SMC_AutoTrader.mq5` is an old MT5 Expert Advisor that places Limit orders (`CTrade.BuyLimit/SellLimit`). It is unmodified, NOT part of the Python / APK run, and must not be run on a live account.
 - Not verified: behaviour on real feeds / the phone (7-day Termux trial pending), Kotlin side (compiled only by GitHub Actions). Estimated R is approximate; no improvement is proven.
 
+## Phase 1 clean-up (branch `feature/confirm-cleanup`, from kenan-v2, NOT committed) - no behaviour change
+- Done: `unified_engine` docstring said "min 80"; it now says 75 (the code was already 75). README states the current thresholds in one place.
+- Measured duplicates (`test_indicator_consistency.py`, 7 tests): RSI x3 identical; simple ATR x3 identical; four ATR definitions overall (Wilder / simple / structure / displacement) are different on purpose-or-history; VWAP value is shared but the session anchor differs between the main chain (`indicators.session_start`) and the quant matrix (`indicators_quant.session_start`) for forex, gold and US indices.
+- NOT done, needs a decision: unify the VWAP anchor and the ATR definition (changes scores and the +-2 sigma veto, so it must be measured on history first). Intermarket (DXY / VIX / US10Y) waits for you to verify the free sources on the phone.
+
