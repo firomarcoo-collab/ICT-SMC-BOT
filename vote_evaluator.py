@@ -73,7 +73,7 @@ def evaluate(live, pulse_v, main, side, now_ts, structural=None, counter=None, l
     """live: the module votes {key: vote}; pulse_v: the Pulse vote or None; main: the main chain signal; structural: its conflict texts; counter: the counter-H1 dict."""
     label = label or {}
     out = {"votes_for": [], "votes_against": [], "conflicts": list(structural or []), "families": {}, "families_standing": 0, "families_needed": 0,
-           "overlap": [], "skip_zone": [], "promotion": [], "ok": True}
+           "overlap": [], "skip_zone": [], "promotion": [], "ok": True, "evaluated": False}
     try:
         side_l = str(side).lower() if side else None
         for k, v in (live or {}).items():
@@ -98,6 +98,7 @@ def evaluate(live, pulse_v, main, side, now_ts, structural=None, counter=None, l
                     out["overlap"].append(f"{label.get(a, a)} and {label.get(b, b)} zones are the same wave: counted once")
         if main and side:
             fam = families(main, side)
+            out["evaluated"] = True
             out["families"] = fam
             out["families_standing"] = sum(1 for v in fam.values() if v)
             out["overlap"].append("FVG / CE / OB / IFVG / displacement of one wave count as ONE imbalance family")
@@ -124,5 +125,6 @@ def compact(vs):
     if not vs:
         return None
     return {"for": [x["module"] for x in vs.get("votes_for", [])], "against": [x["module"] for x in vs.get("votes_against", [])],
-            "conflicts": vs.get("conflicts", [])[:3], "families": vs.get("families_standing"), "needed": vs.get("families_needed"),
+            "conflicts": vs.get("conflicts", [])[:3], "families": vs.get("families_standing") if vs.get("evaluated", True) else None,
+            "needed": vs.get("families_needed") if vs.get("evaluated", True) else None,
             "overlap": [o for o in vs.get("overlap", []) if "same wave" in o and "zones" in o][:2]}

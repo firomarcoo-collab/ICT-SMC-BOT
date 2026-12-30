@@ -255,15 +255,33 @@ def on_event(market, ev, h1_trend, now_ts):
 
 def record_main_status(market, r, now_ts, profile=""):
     """The latest SELECTIVE evaluation for a market, kept even when it says WAIT (action, why, which checks passed): the diagnostic report
-    needs it to say what the main chain is missing. Never raises."""
+    needs it to say what the main chain is missing. Several profiles are evaluated in one scan: the top-level record keeps the one that is closest to
+    passing (most checks met) for DIAG_KEEP_S seconds instead of the last one written, and `profiles` lists each. Never raises."""
     try:
         d = _load()
-        d.setdefault("main_status", {})[_canon(market)] = {
-            "ts": int(now_ts), "action": r.get("action"), "reasons": list(r.get("reasons") or [])[:3], "checks": dict(r.get("checks") or {}),
-            "profile": profile, "bar_time": ((r.get("setup") or {}).get("bar_time"))}
+        ms = d.setdefault("main_status", {})
+        key = _canon(market)
+        checks = dict(r.get("checks") or {})
+        passed = sum(1 for v in checks.values() if v)
+        rec = {"ts": int(now_ts), "action": r.get("action"), "reasons": list(r.get("reasons") or [])[:3], "checks": checks,
+               "profile": profile, "bar_time": ((r.get("setup") or {}).get("bar_time"))}
+        prev = ms.get(key) or {}
+        profiles = dict(prev.get("profiles") or {}) if int(now_ts) - int(prev.get("ts") or 0) <= DIAG_KEEP_S else {}
+        profiles[profile or "?"] = {"action": rec["action"], "passed": passed, "ts": rec["ts"]}
+        prev_passed = sum(1 for v in (prev.get("checks") or {}).values() if v)
+        if (prev and prev.get("action") == "WAIT" and rec["action"] == "WAIT" and prev.get("profile") != profile
+                and int(now_ts) - int(prev.get("ts") or 0) <= DIAG_KEEP_S and prev_passed > passed):
+            prev["profiles"] = profiles                              # an earlier profile of this scan was closer to passing: it stays the headline
+            ms[key] = prev
+        else:
+            rec["profiles"] = profiles
+            ms[key] = rec
         _save(d)
     except Exception:                                              # noqa: BLE001
         pass
+
+
+DIAG_KEEP_S = 120                                                  # profiles evaluated within one scan cycle compete for the headline diagnostic
 
 
 CHECK_NAMES = {"liquidity": "liquidity sweep", "bos_mss": "CHoCH/MSS", "fvg_ob": "fresh FVG/OB", "retest": "zone retest",
