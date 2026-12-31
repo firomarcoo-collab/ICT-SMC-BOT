@@ -420,3 +420,19 @@ Goal: fewer, better UNIFIED CONFIRMED. **`ADDONS_MODE=off` is the default: nothi
 - Root cause of "ARMED stuck, no live signal, 0/0": the ARMED card comes from a zone alert; CONFIRMED needs a live main-chain signal. 0/0 was a default (counts are computed only when a main signal exists). The diagnostics could not tell FAIL from DATA UNAVAILABLE (`checks={}` on early exits) and the WAIT status was not recorded for single-profile scans / was overwritten by the last profile.
 - New `confirmation_diagnostics.py` (PASS / FAIL / PENDING / DATA UNAVAILABLE per condition), `record_main_status` keeps the closest profile + per-profile map, `ict_alerts` records the single-profile WAIT, `vote_evaluator.compact` gives `None` instead of 0/0 when not evaluated, `opportunities.note_decision` stores `diag` on WATCH / ARMED cards, `unified_board.py` lists markets that only have a status, Kotlin card shows the list. Tests: `test_confirmation_diagnostics.py` (15).
 - Not changed: `selective.py`, any condition / threshold / weight / veto. Displacement stays DATA UNAVAILABLE while the chain waits (it is only reported with a live signal). Not verified: the Kotlin edit (GitHub Actions only), real BTC state on the phone.
+
+## Kenan Fusion programme (branch `feature/kenan-fusion`, from kenan-v2) - phases A-B done
+**A. Architecture audit (verified in code, nothing rebuilt):**
+| Requested engine | What already exists (reuse) | Gap |
+|---|---|---|
+| Trend | `structure.structure_events/current_trend`, `indicators.ema/adx`, `selective` trends dict, `regime_classifier`, `market_state` | the 10-state taxonomy and the 4-vote rule -> **B `trend_intelligence.py` (done)** |
+| Support / resistance | `chart_structure.liquidity_levels` (clusters, EQH/EQL), `structure` PDH/PDL/PWH/PWL, `protocol_grading.asian_range`, `strategy_engines.volume_profile_view` | a 0-100 strength score with touches / rejections / freshness / consumption |
+| Liquidity sweep | `structure.find_sweeps`, `protocol_grading.detect_liquidity_sweep`, `displacement_engine` (sweep + reclaim) | the 5-state machine (APPROACH / TAKEN / RECLAIM_PENDING / CONFIRMED / FAILED) |
+| Volume | `strategy_engines.volume_source/volume_profile_view`, RVOL in `indicators`/`indicators_quant`, `chart_structure.absorption_view` | a reliability label per source (real / tick / none) shown as UNVERIFIED |
+| Buy/sell pressure | RSI, MACD, ADX in `indicators`, `strategy_engines.momentum_view`, stochastic in `trend_strategies` | the 0-100 pressure scores with correlation grouping |
+| Evidence fusion | `evidence_ledger` (groups correlated evidence), `addons.py` (observe), `unified_engine` | extend the ledger schema (do not add a second one) |
+| Alert manager / lifecycle | `opportunities.py` (FSM, duplicate protection, restart restore), `unified_engine.format_alert` | the requested state names and the single merged message |
+| Android | `MainActivity.kt` tabs (alerts / open / closed / opps), `app_snapshot.json` | dashboards fed from the engines (needs APK build to verify) |
+- Already duplicated and left alone (measured earlier): VWAP session anchor, four ATR definitions.
+- **B. `trend_intelligence.py` + `test_trend_intelligence.py` (12 tests, invented candles):** H4 main / H1 medium / M15 entry confirmation / M5 early watch only. Four price-derived votes per time frame (structure, swing sequence, EMA stack, +DI/-DI; 3 of 4 needed, counted as one family), ADX for strength only. UNVERIFIED on too few or stale candles. EMA200 only with 200 candles. M5 can never change the state. On 20 invented mean-reverting ranges it gave RANGING 16 times and never a STRONG state. **Not wired into the decision yet** (wiring happens in the fusion phase G) and not measured on real candles.
+- Remaining: C S/R strength, D liquidity states, E volume reliability, F pressure, G fusion, H alert manager, I Android dashboard, J-M testing / deploy / APK / Termux trial.
